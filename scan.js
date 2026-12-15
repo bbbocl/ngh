@@ -1,23 +1,47 @@
 // @name Auto Scan
-// @match https://apphiss1vi.moh.gov.sa/er/*
+// @match https://apphiss1vi.moh.gov.sa/*
 
 (function () {
   'use strict';
 
-  const TARGET_URL_PREFIX = 'https://apphiss1vi.moh.gov.sa/er/#/patient/';
+  const TARGET_ROUTE_FRAGMENT = '/er/#/patient/';
   const BTN_ID = 'abdullah-inline-scan-btn';
   const STYLE_ID = 'abdullah-inline-scan-style';
   let isRunning = false;
 
   const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  const isTargetRoute = () => window.location.href.startsWith(TARGET_URL_PREFIX);
+  const isTargetRoute = () => window.location.href.includes(TARGET_ROUTE_FRAGMENT);
+
+  const isElementVisible = (el) => {
+    if (!el) return false;
+    return el.offsetParent !== null || el.getClientRects().length > 0;
+  };
+
+  const getVisibleShortcutsBtn = () => {
+    const buttons = document.querySelectorAll('.shortcuts-btn');
+    for (const btn of buttons) {
+      if (isElementVisible(btn)) return btn;
+    }
+    return null;
+  };
 
   const realClick = (selector, name) => {
-    const el = document.querySelector(selector);
-    if (el) {
+    const elements = document.querySelectorAll(selector);
+    let target = null;
+    for (const el of elements) {
+      if (isElementVisible(el)) {
+        target = el;
+        break;
+      }
+    }
+    if (!target && elements.length > 0) {
+      target = elements[0];
+    }
+
+    if (target) {
       ['mouseover', 'mousedown', 'mouseup', 'click'].forEach((evt) =>
-        el.dispatchEvent(new MouseEvent(evt, { bubbles: true, cancelable: true, view: window }))
+        target.dispatchEvent(new MouseEvent(evt, { bubbles: true, cancelable: true, view: window }))
       );
       return true;
     }
@@ -27,7 +51,7 @@
 
   const clickByText = (selector, textToFind, name) => {
     const elements = document.querySelectorAll(selector);
-    for (let el of elements) {
+    for (const el of elements) {
       if (el.textContent.includes(textToFind)) {
         ['mousedown', 'mouseup', 'click'].forEach((evt) =>
           el.dispatchEvent(new MouseEvent(evt, { bubbles: true, cancelable: true, view: window }))
@@ -47,7 +71,7 @@
       );
       await delay(1500);
       const options = document.querySelectorAll('.ng-option');
-      for (let opt of options) {
+      for (const opt of options) {
         if (opt.textContent.toLowerCase().includes(optionText.toLowerCase())) {
           ['mousedown', 'mouseup', 'click'].forEach((evt) =>
             opt.dispatchEvent(new MouseEvent(evt, { bubbles: true }))
@@ -82,8 +106,9 @@
           'html>body.csi_body.white-light.patient_body.modal-open>modal-container.modal.fade.show>div.modal-dialog.nova-modal.modal-lg.request-for-circumstances-of-death-form-police-modal>div.modal-content>app-er-dms-popup>div.csi-nova.nova-facelift>div.nova-modal__body:nth-of-type(2)>div>div:nth-of-type(1)>div.nova-btn-row.mb-2>button.nova-btn.nova-btn--secondary.nova-btn--md:nth-of-type(2)',
           'Scan Form'
         )
-      )
+      ) {
         return;
+      }
       await delay(1000);
 
       if (!realClick('#openSanner', 'Proceed 1')) return;
@@ -103,8 +128,9 @@
           'app-dashboard-scan>div>div.nova-modal__body>csi-scanner>div>div.row>div.col-md-4>div:nth-child(1)>button',
           'Proceed to Upload'
         )
-      )
+      ) {
         return;
+      }
       await delay(3000);
 
       const categoryMenu = document.querySelector('#changeAttribute');
@@ -159,22 +185,24 @@
     style.id = STYLE_ID;
     style.textContent = `
       #${BTN_ID} {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        min-width: 150px !important;
+        padding: 0 24px !important;
         background-color: #16a34a !important;
         color: #ffffff !important;
         border: none !important;
         border-radius: 9999px !important;
-        padding: 6px 16px;
-        font-size: 13px;
-        font-weight: 600;
-        line-height: 1.4;
-        white-space: nowrap;
-        cursor: pointer;
-        vertical-align: middle;
-        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
-        transition: background-color 0.15s ease, opacity 0.15s ease;
+        font-size: 14px !important;
+        font-weight: 700 !important;
+        letter-spacing: 0.3px !important;
+        line-height: 1.4 !important;
+        white-space: nowrap !important;
+        cursor: pointer !important;
+        vertical-align: middle !important;
+        box-shadow: 0 2px 6px rgba(22, 163, 74, 0.35) !important;
+        transition: background-color 0.15s ease, opacity 0.15s ease !important;
       }
       #${BTN_ID}:hover:not(:disabled) {
         background-color: #15803d !important;
@@ -183,18 +211,17 @@
         background-color: #166534 !important;
       }
       #${BTN_ID}:disabled {
-        opacity: 0.7;
-        cursor: wait;
+        opacity: 0.7 !important;
+        cursor: wait !important;
       }
     `;
     (document.head || document.documentElement).appendChild(style);
   }
 
   function findInsertionTarget() {
-    const shortcutsBtn = document.querySelector('.shortcuts-btn');
+    const shortcutsBtn = getVisibleShortcutsBtn();
     if (!shortcutsBtn) return null;
 
-    // Walk up from .shortcuts-btn until we find the element whose previous sibling is the Discharge button
     let anchor = shortcutsBtn;
     while (anchor && anchor.parentElement && anchor.parentElement !== document.body) {
       const prev = anchor.previousElementSibling;
@@ -204,7 +231,6 @@
       anchor = anchor.parentElement;
     }
 
-    // Fallback: insert directly before .shortcuts-btn
     return {
       container: shortcutsBtn.parentElement,
       beforeNode: shortcutsBtn,
@@ -227,8 +253,15 @@
     const target = findInsertionTarget();
     if (!target || !target.container) return;
 
-    // Avoid duplicate injection if already placed right before the 3-dots container
-    if (existingBtn && existingBtn.nextElementSibling === target.beforeNode) return;
+    if (
+      existingBtn &&
+      existingBtn.isConnected &&
+      isElementVisible(existingBtn) &&
+      existingBtn.nextElementSibling === target.beforeNode
+    ) {
+      return;
+    }
+
     if (existingBtn) existingBtn.remove();
 
     const btn = document.createElement('button');
@@ -237,7 +270,6 @@
     btn.textContent = 'Auto Scan';
     btn.title = 'Run automated document scan workflow';
 
-    // Match exact height, font, and spacing of the adjacent Discharge/Admission pill button
     const refButton =
       target.referenceBtn && target.referenceBtn.tagName === 'BUTTON'
         ? target.referenceBtn
@@ -245,29 +277,56 @@
 
     if (refButton) {
       const cs = window.getComputedStyle(refButton);
-      btn.style.height = cs.height;
-      btn.style.padding = cs.padding;
-      btn.style.fontSize = cs.fontSize;
-      btn.style.fontWeight = cs.fontWeight;
+      if (cs.height && cs.height !== 'auto' && cs.height !== '0px') {
+        btn.style.height = cs.height;
+      }
       btn.style.fontFamily = cs.fontFamily;
-      btn.style.marginLeft = cs.marginLeft !== '0px' ? cs.marginLeft : '6px';
-      btn.style.marginRight = cs.marginRight !== '0px' ? cs.marginRight : '6px';
+      btn.style.marginLeft = cs.marginLeft !== '0px' ? cs.marginLeft : '8px';
+      btn.style.marginRight = cs.marginRight !== '0px' ? cs.marginRight : '8px';
     } else {
-      btn.style.margin = '0 6px';
+      btn.style.height = '34px';
+      btn.style.margin = '0 8px';
     }
 
     btn.addEventListener('click', () => runScanWorkflow(btn));
     target.container.insertBefore(btn, target.beforeNode);
   }
 
-  syncInlineButton();
+  // Hook Angular SPA history navigation
+  if (!window.__abdullahAutoScanHistoryHooked) {
+    window.__abdullahAutoScanHistoryHooked = true;
+    const origPushState = history.pushState;
+    const origReplaceState = history.replaceState;
+
+    history.pushState = function () {
+      const res = origPushState.apply(this, arguments);
+      setTimeout(syncInlineButton, 150);
+      return res;
+    };
+
+    history.replaceState = function () {
+      const res = origReplaceState.apply(this, arguments);
+      setTimeout(syncInlineButton, 150);
+      return res;
+    };
+  }
 
   window.addEventListener('hashchange', syncInlineButton);
   window.addEventListener('popstate', syncInlineButton);
+  window.addEventListener('load', syncInlineButton);
 
   const observer = new MutationObserver(() => {
     syncInlineButton();
   });
 
-  observer.observe(document.documentElement, { childList: true, subtree: true });
+  observer.observe(document.documentElement, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['class', 'style', 'hidden']
+  });
+
+  // Periodic fallback check to ensure button renders after async Angular views
+  setInterval(syncInlineButton, 700);
+  syncInlineButton();
 })();
