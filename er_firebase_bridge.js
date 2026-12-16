@@ -5,14 +5,6 @@
   'use strict';
 
   const FB_BASE = 'https://ngh-ecg-default-rtdb.firebaseio.com';
-  const DEFAULT_DIAGNOSES = [
-    'Chest pain',
-    'SOB',
-    'EPIGASTRIC PAIN',
-    'NAUSEA/VOMITING',
-    'ABDOMINAL PAIN',
-    'TRAUMA'
-  ];
 
   const localMobileCache = new Map();
   let capturedHeaders = {};
@@ -51,7 +43,6 @@
 
     this.addEventListener('load', function() {
       if (this._reqUrl && this._reqUrl.includes('GetAdvancedGridData') && this.status === 200) {
-        // Ignore discharged patients list so active ER board stays clean
         if (lastDischargedFlag) return;
 
         try {
@@ -147,30 +138,23 @@
     }
   }
 
-  // Load doctor subscriptions from Firebase (auto-seed default pat_ngh if empty)
+  // Load registered doctor subscriptions from Firebase (no hardcoded default topic)
   async function getActiveSubscriptions() {
     try {
       const subsObj = await gmRequest('GET', `${FB_BASE}/subscriptions.json`);
       if (!subsObj || typeof subsObj !== 'object') {
-        const defaultSub = {
-          pat_ngh: {
-            topic: 'pat_ngh',
-            diagnoses: DEFAULT_DIAGNOSES,
-            enabled: true,
-            updatedAt: new Date().toISOString()
-          }
-        };
-        await gmRequest('PUT', `${FB_BASE}/subscriptions.json`, defaultSub);
-        return Object.values(defaultSub);
+        return [];
       }
-      return Object.values(subsObj);
+      return Object.values(subsObj).filter(s => s && s.topic && String(s.topic).trim() !== '');
     } catch (e) {
-      return [{ topic: 'pat_ngh', diagnoses: DEFAULT_DIAGNOSES, enabled: true }];
+      return [];
     }
   }
 
   // Cross-PC deduplicated alert dispatcher
   async function evaluateAndNotify(patient, subscriptions, totalActiveCount) {
+    if (!subscriptions || subscriptions.length === 0) return;
+
     const diagText = (patient.diagnosis || '').trim().toLowerCase();
     if (!diagText || diagText === 'pending triage') return;
 
@@ -189,11 +173,9 @@
       const lockKey = `${safeVisit}__${safeTopic}`;
 
       try {
-        // Check shared Firebase lock before sending to prevent multi-PC duplicates
         const alreadySent = await gmRequest('GET', `${FB_BASE}/notified/${lockKey}.json`);
         if (alreadySent) continue;
 
-        // Claim lock immediately
         await gmRequest('PUT', `${FB_BASE}/notified/${lockKey}.json`, {
           sentAt: new Date().toISOString(),
           diagnosis: patient.diagnosis,
@@ -274,7 +256,7 @@
         normalizedList.push(record);
       }
 
-      // Clean up stale patients not seen for over 2 hours (likely discharged)
+      // Clean up stale patients not seen for over 2 hours
       for (const [k, oldRec] of Object.entries(existingPatients)) {
         if (!patchPayload[k] && oldRec && oldRec.lastSeenMs && (nowMs - oldRec.lastSeenMs > 2 * 60 * 60 * 1000)) {
           patchPayload[k] = null;
