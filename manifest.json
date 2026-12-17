@@ -1,6 +1,6 @@
 {
-  "commit": "a397a86ea0f2a5cb3b0dab9d588c7dcc73a1beda",
-  "updatedAt": "2026-12-17T10:58:48.570Z",
+  "commit": "c01fdd0743d2749dd2f104be39a15bde8098090a",
+  "updatedAt": "2026-12-17T10:59:32.933Z",
   "masterVersion": "3.2",
   "scripts": [
     "api_inspector.js",
@@ -8,7 +8,6 @@
     "copy.js",
     "css_picker.js",
     "dblclick.js",
-    "ecg.js",
     "ecg_print.js",
     "lab_barcode_print.js",
     "login.js",
