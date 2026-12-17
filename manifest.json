@@ -1,6 +1,6 @@
 {
-  "commit": "c01fdd0743d2749dd2f104be39a15bde8098090a",
-  "updatedAt": "2026-12-17T10:59:32.933Z",
+  "commit": "7caeb4b9833947d384c517ed516d1c30e6354d85",
+  "updatedAt": "2026-12-17T11:00:23.856Z",
   "masterVersion": "3.2",
   "scripts": [
     "api_inspector.js",
@@ -13,7 +13,6 @@
     "login.js",
     "login_star.js",
     "logout.js",
-    "scan.js",
-    "star.js"
+    "scan.js"
   ]
 }
