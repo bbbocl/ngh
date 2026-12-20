@@ -7,6 +7,7 @@
     const BTN_ID = 'ngh-auto-print-lab-btn';
     const STYLE_ID = 'ngh-auto-print-lab-style';
     const TOAST_ID = 'ngh-auto-print-lab-toast';
+    const STEALTH_CLASS = 'ngh-lab-bg-running';
     let isRunning = false;
 
     function injectStyles() {
@@ -38,7 +39,7 @@
                 position: fixed;
                 bottom: 20px;
                 right: 20px;
-                z-index: 999999;
+                z-index: 2147483647;
                 background: #1e293b;
                 color: #f8fafc;
                 padding: 10px 16px;
@@ -61,6 +62,14 @@
             }
             #${TOAST_ID}.success {
                 border-left-color: #10b981;
+            }
+            /* Visual stealth mode: keep layout intact for AG Grid while hiding flashing modals */
+            body.${STEALTH_CLASS} .modal,
+            body.${STEALTH_CLASS} .modal-backdrop,
+            body.${STEALTH_CLASS} [role="dialog"] {
+                opacity: 0 !important;
+                pointer-events: none !important;
+                transition: none !important;
             }
         `;
         document.head.appendChild(style);
@@ -87,9 +96,10 @@
     }
 
     function isVisible(el) {
-        if (!el) return false;
+        if (!el || !el.isConnected) return false;
         const rect = el.getBoundingClientRect();
-        return rect.width > 0 && rect.height > 0 && getComputedStyle(el).visibility !== 'hidden';
+        const style = getComputedStyle(el);
+        return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
     }
 
     function waitForCondition(predicate, timeout = 8000, interval = 150) {
@@ -104,7 +114,7 @@
                         return;
                     }
                 } catch (err) {
-                    // Ignore transient DOM errors during re-render
+                    // Ignore transient DOM errors during Angular/AG Grid re-render
                 }
                 if (Date.now() - start >= timeout) {
                     clearInterval(timer);
@@ -131,58 +141,239 @@
 
     function findLaboratoryGroupRow() {
         const rows = Array.from(document.querySelectorAll('.ag-row, [role="row"]'));
-        return rows.find((row) => /\bLABORATORY\b/i.test(row.textContent || ''));
+        return rows.find((row) => {
+            if (!isVisible(row)) return false;
+            const text = (row.textContent || '').trim();
+            const isGroup =
+                Boolean(row.querySelector('.ag-group-contracted, .ag-group-expanded')) ||
+                row.getAttribute('aria-level') === '1' ||
+                /\bLABORATORY\s*\(\d+\)/i.test(text);
+            return isGroup && /\bLABORATORY\b/i.test(text);
+        }) || rows.find((row) => isVisible(row) && /\bLABORATORY\b/i.test(row.textContent || ''));
     }
 
-    function getLaboratoryCheckboxes() {
-        const labRow = findLaboratoryGroupRow();
-        if (labRow) {
-            const labLevel = parseInt(labRow.getAttribute('aria-level') || '1', 10);
-            const allRows = Array.from(
-                document.querySelectorAll('.ag-center-cols-container .ag-row, .ag-pinned-left-cols-container .ag-row, [role="row"]')
+    function getAgGridViewport(referenceEl) {
+        if (referenceEl) {
+            const root = referenceEl.closest('.ag-root-wrapper, .ag-root');
+            if (root) {
+                const vp = root.querySelector('.ag-body-viewport');
+                if (vp) return vp;
+            }
+        }
+        return document.querySelector('.ag-body-viewport');
+    }
+
+    function getRowsByIndex(gridRoot) {
+        const scope = gridRoot || document;
+        const rows = Array.from(scope.querySelectorAll('.ag-row[row-index]'));
+        const map = new Map();
+
+        for (const row of rows) {
+            if (!isVisible(row)) continue;
+            const idx = parseInt(row.getAttribute('row-index'), 10);
+            if (Number.isNaN(idx)) continue;
+            if (!map.has(idx)) {
+                map.set(idx, []);
+            }
+            map.get(idx).push(row);
+        }
+        return map;
+    }
+
+    function isGroupHeaderRow(rowElements, labLevel) {
+        return rowElements.some((r) => {
+            const hasToggle = Boolean(r.querySelector('.ag-group-contracted, .ag-group-expanded'));
+            const level = parseInt(r.getAttribute('aria-level') || '2', 10);
+            return hasToggle && level <= labLevel;
+        });
+    }
+
+    function getRowCheckbox(rowElements) {
+        for (const r of rowElements) {
+            const cb = r.querySelector(
+                'input[id^="ag-input-id-"][type="checkbox"], .ag-selection-checkbox input[type="checkbox"]'
             );
+            if (cb && !cb.disabled) return cb;
+        }
+        return null;
+    }
 
-            // Sort rows vertically by screen position to accurately capture rows below LABORATORY
-            const sortedRows = allRows
-                .filter((r) => isVisible(r))
-                .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+    function isRowSelected(rowElements, cb) {
+        if (cb && cb.checked) return true;
+        return rowElements.some((r) => r.classList.contains('ag-row-selected'));
+    }
 
-            const labTop = labRow.getBoundingClientRect().top;
-            const targetCheckboxes = [];
-            const seenInputs = new Set();
+    function getRowReprintButton(rowElements) {
+        for (const r of rowElements) {
+            const buttons = Array.from(
+                r.querySelectorAll('app-do-action-cell-renderer button.btn.btn-primary.btn-sm, button.btn.btn-primary.btn-sm')
+            );
+            const reprintBtn = buttons.find(
+                (b) => /^\s*Reprint\s*$/i.test(b.textContent || '') && !b.disabled && isVisible(b)
+            );
+            if (reprintBtn) return reprintBtn;
+        }
+        return null;
+    }
 
-            for (const row of sortedRows) {
-                const top = row.getBoundingClientRect().top;
-                if (top <= labTop + 2) continue;
+    function findPrintButton() {
+        const modalBtns = Array.from(
+            document.querySelectorAll('div.modal-footer button.btn.btn-primary.ladda-button')
+        );
+        const byText = modalBtns.find(
+            (b) => /\bPrint\b/i.test(b.textContent || '') && !b.disabled && isVisible(b)
+        );
+        if (byText) return byText;
 
-                const rowLevel = parseInt(row.getAttribute('aria-level') || '2', 10);
-                const isGroupHeader = Boolean(
-                    row.querySelector('.ag-group-contracted, .ag-group-expanded')
-                );
+        const fallback = document.querySelector(
+            'div.modal-footer:nth-of-type(3) > button.btn.btn-primary.ladda-button:nth-of-type(1)'
+        );
+        return fallback && !fallback.disabled && isVisible(fallback) ? fallback : null;
+    }
 
-                // Stop when reaching the next group header at the same or higher hierarchy level
-                if (isGroupHeader && rowLevel <= labLevel) {
+    function findCollectButton() {
+        const candidates = Array.from(
+            document.querySelectorAll('button.btn.btn-success.btn-margin')
+        );
+        const byText = candidates.find(
+            (b) => /Collect Selected/i.test(b.textContent || '') && !b.disabled && isVisible(b)
+        );
+        if (byText) return byText;
+
+        const fallback = document.querySelector(
+            'button.btn.btn-success.btn-margin:nth-of-type(1)'
+        );
+        return fallback && !fallback.disabled && isVisible(fallback) ? fallback : null;
+    }
+
+    async function selectCheckboxSafely(rowElements, cb) {
+        if (isRowSelected(rowElements, cb)) return true;
+
+        cb.click();
+        await sleep(100);
+        if (isRowSelected(rowElements, cb)) return true;
+
+        const wrapper = cb.closest('.ag-checkbox-input-wrapper, .ag-selection-checkbox');
+        if (wrapper) {
+            wrapper.click();
+            await sleep(100);
+        }
+        return isRowSelected(rowElements, cb);
+    }
+
+    async function selectAllLabCheckboxes(gridRoot, viewport, labRowIndex, labLevel) {
+        const processedIndices = new Set();
+        let selectedCount = 0;
+
+        if (viewport) {
+            viewport.scrollTop = 0;
+            await sleep(150);
+        }
+
+        let reachedNextGroup = false;
+        for (let pass = 0; pass < 25; pass++) {
+            const rowMap = getRowsByIndex(gridRoot);
+            const sortedIndices = Array.from(rowMap.keys()).sort((a, b) => a - b);
+
+            for (const idx of sortedIndices) {
+                if (idx <= labRowIndex) continue;
+                const rowElements = rowMap.get(idx);
+
+                if (isGroupHeaderRow(rowElements, labLevel)) {
+                    reachedNextGroup = true;
                     break;
                 }
 
-                const inputs = row.querySelectorAll('input[id^="ag-input-id-"][type="checkbox"], .ag-selection-checkbox input[type="checkbox"]');
-                inputs.forEach((input) => {
-                    if (!seenInputs.has(input)) {
-                        seenInputs.add(input);
-                        targetCheckboxes.push(input);
-                    }
-                });
+                if (processedIndices.has(idx)) continue;
+                processedIndices.add(idx);
+
+                const cb = getRowCheckbox(rowElements);
+                if (cb) {
+                    const ok = await selectCheckboxSafely(rowElements, cb);
+                    if (ok) selectedCount++;
+                }
             }
 
-            if (targetCheckboxes.length > 0) {
-                return targetCheckboxes;
+            if (reachedNextGroup || !viewport) break;
+
+            const maxScroll = viewport.scrollHeight - viewport.clientHeight;
+            if (maxScroll <= 0 || viewport.scrollTop >= maxScroll - 2) {
+                break;
             }
+
+            const prevScroll = viewport.scrollTop;
+            viewport.scrollTop = Math.min(maxScroll, viewport.scrollTop + Math.max(120, Math.floor(viewport.clientHeight * 0.7)));
+            await sleep(220);
+            if (viewport.scrollTop === prevScroll) break;
         }
 
-        // Fallback: select all visible AG Grid row checkboxes
-        return Array.from(
-            document.querySelectorAll('input[id^="ag-input-id-"][type="checkbox"]')
-        ).filter((input) => isVisible(input) || isVisible(input.parentElement));
+        return selectedCount;
+    }
+
+    async function runReprintAllLabs(gridRoot, viewport, labRowIndex, labLevel) {
+        const processedIndices = new Set();
+        let reprintedCount = 0;
+
+        if (viewport) {
+            viewport.scrollTop = 0;
+            await sleep(150);
+        }
+
+        let reachedNextGroup = false;
+        for (let pass = 0; pass < 25; pass++) {
+            const rowMap = getRowsByIndex(gridRoot);
+            const sortedIndices = Array.from(rowMap.keys()).sort((a, b) => a - b);
+
+            for (const idx of sortedIndices) {
+                if (idx <= labRowIndex) continue;
+                const rowElements = rowMap.get(idx);
+
+                if (isGroupHeaderRow(rowElements, labLevel)) {
+                    reachedNextGroup = true;
+                    break;
+                }
+
+                if (processedIndices.has(idx)) continue;
+
+                const reprintBtn = getRowReprintButton(rowElements);
+                if (!reprintBtn) {
+                    processedIndices.add(idx);
+                    continue;
+                }
+
+                processedIndices.add(idx);
+                showToast(`Reprinting lab item #${reprintedCount + 1}...`);
+                reprintBtn.click();
+
+                const printBtn = await waitForCondition(() => findPrintButton(), 8000);
+                await sleep(180);
+                printBtn.click();
+                reprintedCount++;
+
+                // Wait for print modal to close before moving to the next lab item
+                try {
+                    await waitForCondition(() => !findPrintButton(), 6000);
+                } catch (e) {
+                    const closeBtn = document.querySelector('.modal .close, .modal button[data-dismiss="modal"]');
+                    if (closeBtn) closeBtn.click();
+                }
+                await sleep(300);
+            }
+
+            if (reachedNextGroup || !viewport) break;
+
+            const maxScroll = viewport.scrollHeight - viewport.clientHeight;
+            if (maxScroll <= 0 || viewport.scrollTop >= maxScroll - 2) {
+                break;
+            }
+
+            const prevScroll = viewport.scrollTop;
+            viewport.scrollTop = Math.min(maxScroll, viewport.scrollTop + Math.max(120, Math.floor(viewport.clientHeight * 0.7)));
+            await sleep(220);
+            if (viewport.scrollTop === prevScroll) break;
+        }
+
+        return reprintedCount;
     }
 
     async function runAutoPrintWorkflow() {
@@ -192,105 +383,116 @@
         const customBtn = document.getElementById(BTN_ID);
         if (customBtn) customBtn.disabled = true;
 
+        // Enable visual stealth mode for popups/modals
+        document.body.classList.add(STEALTH_CLASS);
+
         try {
-            // Step 1: Click Task List button
+            // Step 1: Open Task List
             const taskListBtn = findTaskListButton();
             if (!taskListBtn) {
                 throw new Error('Task List button not found.');
             }
-            showToast('Step 1/5: Opening Task List...');
+            showToast('Step 1: Opening Task List...');
             taskListBtn.click();
 
-            // Step 2: Wait for LABORATORY group and expand it if contracted
-            showToast('Step 2/5: Locating Laboratory section...');
+            // Step 2: Locate and expand LABORATORY group
+            showToast('Step 2: Locating Laboratory section...');
             const labTarget = await waitForCondition(() => {
                 const labRow = findLaboratoryGroupRow();
                 if (labRow) {
                     const closedIcon = labRow.querySelector('span.ag-icon.ag-icon-tree-closed');
                     const openIcon = labRow.querySelector('span.ag-icon.ag-icon-tree-open');
-                    if (closedIcon && isVisible(closedIcon)) return { type: 'closed', el: closedIcon };
-                    if (openIcon && isVisible(openIcon)) return { type: 'open', el: openIcon };
+                    if (closedIcon && isVisible(closedIcon)) return { type: 'closed', el: closedIcon, row: labRow };
+                    if (openIcon && isVisible(openIcon)) return { type: 'open', el: openIcon, row: labRow };
                 }
                 const fallbackIcon = document.querySelector(
                     'span.ag-group-contracted:nth-of-type(2) > span.ag-icon.ag-icon-tree-closed'
                 );
                 if (fallbackIcon && isVisible(fallbackIcon)) {
-                    return { type: 'closed', el: fallbackIcon };
+                    return { type: 'closed', el: fallbackIcon, row: fallbackIcon.closest('.ag-row') };
                 }
                 return null;
             }, 8000);
 
             if (labTarget.type === 'closed') {
                 labTarget.el.click();
-                await sleep(450);
+                await sleep(500);
             }
 
-            // Step 3: Select all checkboxes under Laboratory
-            showToast('Step 3/5: Selecting all lab items...');
-            const checkboxes = await waitForCondition(() => {
-                const list = getLaboratoryCheckboxes();
-                return list.length > 0 ? list : null;
-            }, 6000);
+            const labRow = findLaboratoryGroupRow() || labTarget.row;
+            if (!labRow) {
+                throw new Error('Laboratory group row not found.');
+            }
 
-            let selectedCount = 0;
-            for (const cb of checkboxes) {
-                if (!cb.checked) {
-                    cb.click();
-                    if (!cb.checked && cb.parentElement) {
-                        cb.parentElement.click();
-                    }
+            const gridRoot = labRow.closest('.ag-root-wrapper, .ag-root') || document;
+            const viewport = getAgGridViewport(labRow);
+            const labRowIndex = parseInt(labRow.getAttribute('row-index') || '0', 10);
+            const labLevel = parseInt(labRow.getAttribute('aria-level') || '1', 10);
+
+            // Wait briefly for child rows to render
+            await waitForCondition(() => {
+                const map = getRowsByIndex(gridRoot);
+                for (const idx of map.keys()) {
+                    if (idx > labRowIndex) return true;
                 }
-                if (cb.checked) selectedCount++;
-                await sleep(60);
+                return false;
+            }, 5000);
+
+            // Detect mode: Checkboxes (First Print) vs Reprint buttons (Second Print)
+            const initialMap = getRowsByIndex(gridRoot);
+            let hasCheckboxes = false;
+            let hasReprintButtons = false;
+
+            for (const [idx, rowElements] of initialMap.entries()) {
+                if (idx <= labRowIndex) continue;
+                if (isGroupHeaderRow(rowElements, labLevel)) break;
+                if (getRowCheckbox(rowElements)) hasCheckboxes = true;
+                if (getRowReprintButton(rowElements)) hasReprintButtons = true;
             }
 
-            if (selectedCount === 0) {
-                throw new Error('No laboratory checkboxes could be selected.');
+            if (hasCheckboxes) {
+                // Mode 1: First print workflow (Select All -> Collect Selected -> Print)
+                showToast('Step 3: Selecting all lab items...');
+                const selectedCount = await selectAllLabCheckboxes(gridRoot, viewport, labRowIndex, labLevel);
+
+                if (selectedCount === 0) {
+                    throw new Error('No laboratory checkboxes could be selected.');
+                }
+
+                showToast(`Step 4: Collecting ${selectedCount} item(s)...`);
+                const collectBtn = await waitForCondition(() => findCollectButton(), 6000);
+                collectBtn.click();
+
+                showToast('Step 5: Sending barcodes to print...');
+                const printBtn = await waitForCondition(() => findPrintButton(), 8000);
+                await sleep(200);
+                printBtn.click();
+
+                try {
+                    await waitForCondition(() => !findPrintButton(), 5000);
+                } catch (e) {
+                    // Proceed even if modal stays open
+                }
+
+                showToast(`Sent ${selectedCount} lab barcode(s) to print.`, 'success', 3500);
+            } else if (hasReprintButtons) {
+                // Mode 2: Reprint workflow (Click Reprint -> Print for each lab item)
+                showToast('Reprint mode detected. Processing lab items...');
+                const reprintedCount = await runReprintAllLabs(gridRoot, viewport, labRowIndex, labLevel);
+
+                if (reprintedCount === 0) {
+                    throw new Error('No Reprint buttons could be processed.');
+                }
+
+                showToast(`Reprinted ${reprintedCount} lab barcode(s) successfully.`, 'success', 3500);
+            } else {
+                throw new Error('No selectable lab checkboxes or Reprint buttons found.');
             }
-
-            // Step 4: Click Collect Selected button
-            showToast(`Step 4/5: Collecting ${selectedCount} item(s)...`);
-            const collectBtn = await waitForCondition(() => {
-                const candidates = Array.from(
-                    document.querySelectorAll('button.btn.btn-success.btn-margin')
-                );
-                const byText = candidates.find(
-                    (b) => /Collect Selected/i.test(b.textContent || '') && !b.disabled && isVisible(b)
-                );
-                if (byText) return byText;
-
-                const fallback = document.querySelector(
-                    'button.btn.btn-success.btn-margin:nth-of-type(1)'
-                );
-                return fallback && !fallback.disabled && isVisible(fallback) ? fallback : null;
-            }, 6000);
-
-            collectBtn.click();
-
-            // Step 5: Click Print button inside modal
-            showToast('Step 5/5: Clicking Print...');
-            const printBtn = await waitForCondition(() => {
-                const modalBtns = Array.from(
-                    document.querySelectorAll('div.modal-footer button.btn.btn-primary.ladda-button')
-                );
-                const byText = modalBtns.find(
-                    (b) => /\bPrint\b/i.test(b.textContent || '') && !b.disabled && isVisible(b)
-                );
-                if (byText) return byText;
-
-                const fallback = document.querySelector(
-                    'div.modal-footer:nth-of-type(3) > button.btn.btn-primary.ladda-button:nth-of-type(1)'
-                );
-                return fallback && !fallback.disabled && isVisible(fallback) ? fallback : null;
-            }, 8000);
-
-            await sleep(200);
-            printBtn.click();
-            showToast('Lab barcodes sent to print.', 'success', 3500);
         } catch (err) {
             console.error('[Lab Barcode Auto Print]', err);
             showToast(`Auto Print stopped: ${err.message}`, 'error', 4500);
         } finally {
+            document.body.classList.remove(STEALTH_CLASS);
             isRunning = false;
             const btn = document.getElementById(BTN_ID);
             if (btn) btn.disabled = false;
@@ -313,10 +515,9 @@
         customBtn.id = BTN_ID;
         customBtn.type = 'button';
         customBtn.className = 'nova-btn nova-btn--md nova-btn--with-icon';
-        customBtn.title = 'Automatically open Task List, select all Lab items, collect, and print barcodes';
+        customBtn.title = 'Automatically print or reprint all Lab barcodes';
         customBtn.textContent = 'Print Lab Barcodes';
 
-        // Match width/layout of the Task List button
         const computed = getComputedStyle(taskListBtn);
         if (computed.width && computed.width !== 'auto') {
             customBtn.style.width = computed.width;
