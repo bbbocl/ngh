@@ -10,7 +10,6 @@
     const HOSPITAL_API_PATH = '/csi-api/csi-java-ehr-template/ehr/opd/medicalDictionary/filter-disease-grid-data';
     const MODE_STORAGE_KEY = 'ngh_icd10_insert_mode';
 
-    // Common ER abbreviations mapped to searchable medical terms
     const ABBREVIATIONS = {
         uti: 'urinary tract infection',
         uri: 'upper respiratory infection',
@@ -79,11 +78,10 @@
                 GM_setValue(MODE_STORAGE_KEY, mode);
             }
         } catch (e) {
-            // Ignore storage errors silently
+            // Ignore storage errors
         }
     }
 
-    // Passively capture auth and hospital context headers from same-origin API requests
     function installHeaderCapture() {
         const HEADER_KEYS = ['authorization', 'x-group', 'x-hospital', 'x-location', 'x-user', 'x-module'];
 
@@ -105,7 +103,7 @@
                 };
             }
         } catch (e) {
-            // Ignore hook errors silently
+            // Ignore hook errors
         }
 
         try {
@@ -126,7 +124,7 @@
                             }
                         }
                     } catch (err) {
-                        // Ignore header parsing errors
+                        // Ignore parsing errors
                     }
                     return origFetch.apply(this, arguments);
                 };
@@ -134,7 +132,7 @@
                 window.fetch = wrappedFetch;
             }
         } catch (e) {
-            // Ignore hook errors silently
+            // Ignore hook errors
         }
     }
 
@@ -152,17 +150,17 @@
                 flex-wrap: nowrap !important;
                 align-items: center !important;
                 justify-content: space-between !important;
-                gap: 8px !important;
-                width: 100% !important;
+                gap: 6px !important;
+                width: 50% !important;
+                min-width: 340px !important;
                 max-width: 100% !important;
-                min-width: 0 !important;
                 box-sizing: border-box !important;
-                margin: 6px 0 !important;
-                padding: 6px 8px !important;
-                border-radius: 10px !important;
+                margin: 4px 0 6px 0 !important;
+                padding: 5px 7px !important;
+                border-radius: 9px !important;
                 background: linear-gradient(135deg, #0d7a4f 0%, #149963 60%, #1ab374 100%) !important;
                 border: 1px solid #0a6340 !important;
-                box-shadow: 0 3px 10px rgba(13, 122, 79, 0.22) !important;
+                box-shadow: 0 2px 8px rgba(13, 122, 79, 0.22) !important;
                 font-family: "Segoe UI", Tahoma, Arial, sans-serif !important;
                 direction: ltr !important;
                 overflow: visible !important;
@@ -181,7 +179,7 @@
                 flex: 1 1 auto !important;
                 display: flex !important;
                 align-items: center !important;
-                min-width: 120px !important;
+                min-width: 100px !important;
                 margin: 0 !important;
                 padding: 0 !important;
                 background: transparent !important;
@@ -191,17 +189,17 @@
                 position: static !important;
                 display: block !important;
                 width: 100% !important;
-                height: 32px !important;
-                min-height: 32px !important;
+                height: 28px !important;
+                min-height: 28px !important;
                 margin: 0 !important;
-                padding: 4px 28px 4px 10px !important;
+                padding: 2px 24px 2px 8px !important;
                 border: 1px solid rgba(255, 255, 255, 0.55) !important;
-                border-radius: 7px !important;
+                border-radius: 6px !important;
                 background: #ffffff !important;
                 color: #163325 !important;
-                font-size: 13px !important;
+                font-size: 12px !important;
                 font-weight: 500 !important;
-                line-height: 22px !important;
+                line-height: 20px !important;
                 outline: none !important;
                 box-shadow: none !important;
             }
@@ -218,20 +216,20 @@
 
             #${WRAPPER_ID} .ngh-icd-clear {
                 position: absolute !important;
-                right: 6px !important;
+                right: 5px !important;
                 top: 50% !important;
                 transform: translateY(-50%) !important;
-                width: 18px !important;
-                height: 18px !important;
-                min-width: 18px !important;
+                width: 16px !important;
+                height: 16px !important;
+                min-width: 16px !important;
                 margin: 0 !important;
                 padding: 0 !important;
                 border: none !important;
                 border-radius: 50% !important;
                 background: #e2ebe6 !important;
                 color: #365748 !important;
-                font-size: 12px !important;
-                line-height: 18px !important;
+                font-size: 11px !important;
+                line-height: 16px !important;
                 text-align: center !important;
                 cursor: pointer !important;
                 display: none !important;
@@ -248,7 +246,7 @@
                 flex-direction: row !important;
                 flex-wrap: nowrap !important;
                 align-items: center !important;
-                gap: 6px !important;
+                gap: 5px !important;
                 margin: 0 !important;
                 padding: 0 !important;
             }
@@ -260,18 +258,17 @@
                 align-items: center !important;
                 justify-content: center !important;
                 width: auto !important;
-                height: 28px !important;
-                min-height: 28px !important;
+                height: 24px !important;
+                min-height: 24px !important;
                 margin: 0 !important;
-                padding: 0 10px !important;
+                padding: 0 7px !important;
                 border: 1px solid rgba(255, 255, 255, 0.45) !important;
-                border-radius: 6px !important;
+                border-radius: 5px !important;
                 background: rgba(255, 255, 255, 0.18) !important;
                 color: #ffffff !important;
-                font-size: 11px !important;
+                font-size: 10px !important;
                 font-weight: 700 !important;
                 line-height: 1 !important;
-                letter-spacing: 0.3px !important;
                 cursor: pointer !important;
                 white-space: nowrap !important;
                 text-transform: none !important;
@@ -289,32 +286,32 @@
                 align-items: center !important;
                 justify-content: center !important;
                 width: auto !important;
-                height: 28px !important;
+                height: 24px !important;
                 margin: 0 !important;
-                padding: 0 10px !important;
+                padding: 0 8px !important;
                 border-radius: 999px !important;
                 background: rgba(0, 0, 0, 0.28) !important;
                 border: 1px solid rgba(255, 255, 255, 0.25) !important;
                 color: #ecfdf5 !important;
-                font-size: 11px !important;
+                font-size: 10px !important;
                 font-weight: 700 !important;
                 line-height: 1 !important;
-                letter-spacing: 0.3px !important;
                 white-space: nowrap !important;
                 user-select: none !important;
             }
 
             #${WRAPPER_ID} .ngh-icd-dropdown {
                 position: absolute !important;
-                top: calc(100% + 5px) !important;
+                top: calc(100% + 4px) !important;
                 left: 0 !important;
-                right: 0 !important;
-                max-height: 300px !important;
+                width: 100% !important;
+                min-width: 340px !important;
+                max-height: 280px !important;
                 overflow-y: auto !important;
                 background: #ffffff !important;
                 border: 1px solid #0d7a4f !important;
-                border-radius: 9px !important;
-                box-shadow: 0 10px 26px rgba(10, 56, 36, 0.24) !important;
+                border-radius: 8px !important;
+                box-shadow: 0 10px 24px rgba(10, 56, 36, 0.24) !important;
                 display: none !important;
                 z-index: 100000 !important;
             }
@@ -324,10 +321,11 @@
             }
 
             #${WRAPPER_ID} .ngh-icd-status {
-                padding: 10px 12px !important;
+                padding: 9px 11px !important;
                 color: #4f6f60 !important;
-                font-size: 12px !important;
+                font-size: 11.5px !important;
                 text-align: center !important;
+                line-height: 1.4 !important;
             }
 
             #${WRAPPER_ID} .ngh-icd-status.error {
@@ -335,11 +333,11 @@
             }
 
             #${WRAPPER_ID} .ngh-icd-hint {
-                padding: 6px 12px !important;
+                padding: 5px 10px !important;
                 background: #ecfdf5 !important;
                 border-bottom: 1px solid #d1fae5 !important;
                 color: #065f46 !important;
-                font-size: 11px !important;
+                font-size: 10.5px !important;
                 font-weight: 600 !important;
             }
 
@@ -348,8 +346,8 @@
                 display: flex !important;
                 flex-direction: row !important;
                 align-items: center !important;
-                gap: 8px !important;
-                padding: 8px 10px !important;
+                gap: 7px !important;
+                padding: 7px 9px !important;
                 margin: 0 !important;
                 border-bottom: 1px solid #edf2ef !important;
                 cursor: pointer !important;
@@ -367,12 +365,12 @@
             #${WRAPPER_ID} .ngh-icd-code {
                 position: static !important;
                 flex: 0 0 auto !important;
-                min-width: 64px !important;
-                padding: 3px 7px !important;
-                border-radius: 5px !important;
+                min-width: 58px !important;
+                padding: 2px 6px !important;
+                border-radius: 4px !important;
                 background: #0d7a4f !important;
                 color: #ffffff !important;
-                font-size: 12px !important;
+                font-size: 11px !important;
                 font-weight: 700 !important;
                 line-height: 1.3 !important;
                 text-align: center !important;
@@ -384,8 +382,8 @@
                 flex: 1 1 auto !important;
                 min-width: 0 !important;
                 color: #1c2e25 !important;
-                font-size: 12.5px !important;
-                line-height: 1.35 !important;
+                font-size: 12px !important;
+                line-height: 1.3 !important;
                 word-break: break-word !important;
                 text-align: left !important;
             }
@@ -396,12 +394,12 @@
                 width: auto !important;
                 height: auto !important;
                 margin: 0 !important;
-                padding: 3px 8px !important;
+                padding: 2px 7px !important;
                 border: 1px solid #b8d8c7 !important;
-                border-radius: 5px !important;
+                border-radius: 4px !important;
                 background: #f4fbf7 !important;
                 color: #0d7a4f !important;
-                font-size: 11px !important;
+                font-size: 10px !important;
                 font-weight: 600 !important;
                 line-height: 1.3 !important;
                 cursor: pointer !important;
@@ -492,52 +490,83 @@
         return [...new Set(variants)];
     }
 
-    // Flexibly extract leaf ICD-10-AM disease nodes from the hospital JSON tree/array
     function extractHospitalResults(payload) {
         const found = [];
         const seen = new Set();
+        const exactCodeRegex = /^([A-Z]\d{2}(?:\.\d{1,4})?)$/i;
+        const combinedRegex = /^([A-Z]\d{2}(?:\.\d{1,4})?)\s*[-:]?\s+(.+)$/i;
 
-        function isIcdCode(val) {
-            if (typeof val !== 'string') return false;
-            const s = val.trim();
-            return /^[A-Z]\d{2}(\.\d{1,4})?$/i.test(s);
+        function addItem(code, name) {
+            const c = String(code || '').trim().toUpperCase();
+            const n = String(name || '').trim();
+            if (!c || !n || !exactCodeRegex.test(c)) return;
+            const key = `${c}|${n.toLowerCase()}`;
+            if (!seen.has(key)) {
+                seen.add(key);
+                found.push({ code: c, name: n });
+            }
         }
 
         function walk(node) {
             if (!node) return;
+            if (typeof node === 'string') {
+                const match = node.trim().match(combinedRegex);
+                if (match) addItem(match[1], match[2]);
+                return;
+            }
             if (Array.isArray(node)) {
                 node.forEach(walk);
                 return;
             }
             if (typeof node !== 'object') return;
 
-            const codeRaw = node.icdCode || node.diseaseCode || node.diagnosisCode || node.code || node.icd10Code || node.icd_code || '';
-            const nameRaw = node.diseaseName || node.diagnosisName || node.icdName || node.description || node.desc || node.name || node.title || node.englishName || '';
-            const children = node.children || node.subDiseases || node.subCategories || node.nodes || node.items || node.childList || null;
+            let codeCandidate = '';
+            let nameCandidate = '';
 
-            const code = typeof codeRaw === 'string' ? codeRaw.trim() : '';
-            const name = typeof nameRaw === 'string' ? nameRaw.trim() : '';
+            const keys = Object.keys(node);
+            for (const k of keys) {
+                const v = node[k];
+                if (typeof v !== 'string') continue;
+                const trimmed = v.trim();
+                const lowerK = k.toLowerCase();
 
-            const hasChildren = Array.isArray(children) && children.length > 0;
-            if (code && name && isIcdCode(code) && !hasChildren) {
-                const key = `${code.toUpperCase()}|${name.toLowerCase()}`;
-                if (!seen.has(key)) {
-                    seen.add(key);
-                    found.push({ code: code.toUpperCase(), name });
+                if (!codeCandidate && exactCodeRegex.test(trimmed)) {
+                    codeCandidate = trimmed;
+                } else if (combinedRegex.test(trimmed)) {
+                    const m = trimmed.match(combinedRegex);
+                    addItem(m[1], m[2]);
+                } else if (
+                    !nameCandidate &&
+                    trimmed.length >= 2 &&
+                    !trimmed.startsWith('http') &&
+                    (lowerK.includes('name') || lowerK.includes('desc') || lowerK.includes('title') || lowerK.includes('label') || lowerK.includes('text'))
+                ) {
+                    nameCandidate = trimmed;
                 }
             }
 
-            Object.keys(node).forEach((k) => {
-                const val = node[k];
-                if (val && typeof val === 'object') {
-                    walk(val);
+            if (codeCandidate && nameCandidate) {
+                addItem(codeCandidate, nameCandidate);
+            }
+
+            for (const k of keys) {
+                const v = node[k];
+                if (v && typeof v === 'object') {
+                    walk(v);
                 }
-            });
+            }
         }
 
         walk(payload);
 
-        // Sort exact prefix/shorter matches first for quick ER scanning
+        // Prioritize more specific codes (containing '.') first, then shorter names
+        found.sort((a, b) => {
+            const aSpec = a.code.includes('.') ? 1 : 0;
+            const bSpec = b.code.includes('.') ? 1 : 0;
+            if (aSpec !== bSpec) return bSpec - aSpec;
+            return a.name.length - b.name.length;
+        });
+
         return found.slice(0, 25);
     }
 
@@ -558,22 +587,22 @@
             })
             .then((text) => {
                 if (!text || !text.trim()) {
-                    callback(null, []);
+                    callback(null, [], false);
                     return;
                 }
                 const data = JSON.parse(text);
                 const results = extractHospitalResults(data);
-                callback(null, results);
+                callback(null, results, true);
             })
             .catch((err) => {
-                callback(err, []);
+                callback(err, [], false);
             });
     }
 
     function searchWithFallback(rawQuery, reqId, onResults, onError) {
         const { term, expandedFrom } = expandAbbreviation(rawQuery);
 
-        queryHospitalApi(term, (err, results) => {
+        queryHospitalApi(term, (err, results, hadPayload) => {
             if (reqId !== requestCounter) return;
             if (err) {
                 onError(err);
@@ -583,7 +612,7 @@
                 const hint = expandedFrom
                     ? `Hospital ICD-10-AM | Expanded "${expandedFrom}" to "${term}"`
                     : 'Hospital ICD-10-AM matches';
-                onResults(results, hint);
+                onResults(results, hint, hadPayload);
                 return;
             }
 
@@ -591,14 +620,14 @@
             const tryNext = (idx) => {
                 if (reqId !== requestCounter) return;
                 if (idx >= variants.length) {
-                    onResults([], null);
+                    onResults([], null, hadPayload);
                     return;
                 }
                 const alt = variants[idx];
-                queryHospitalApi(alt, (altErr, altResults) => {
+                queryHospitalApi(alt, (altErr, altResults, altHadPayload) => {
                     if (reqId !== requestCounter) return;
                     if (!altErr && altResults.length > 0) {
-                        onResults(altResults, `Closest Hospital ICD-10-AM matches for "${rawQuery.trim()}"`);
+                        onResults(altResults, `Closest Hospital ICD-10-AM matches for "${rawQuery.trim()}"`, altHadPayload);
                     } else {
                         tryNext(idx + 1);
                     }
@@ -622,7 +651,7 @@
         const helperInput = document.createElement('input');
         helperInput.type = 'text';
         helperInput.className = 'ngh-icd-input';
-        helperInput.placeholder = 'Smart ICD-10-AM search (e.g. falls, pnumonia, UTI)...';
+        helperInput.placeholder = 'ICD-10-AM search...';
         helperInput.setAttribute('autocomplete', 'off');
         helperInput.title = 'Search hospital ICD-10-AM codes with typo tolerance and ER abbreviations';
 
@@ -642,7 +671,7 @@
         modeBtn.type = 'button';
         modeBtn.className = 'ngh-icd-mode-btn';
         const updateModeLabel = () => {
-            modeBtn.textContent = currentInsertMode === 'code' ? 'Insert: CODE' : 'Insert: NAME';
+            modeBtn.textContent = currentInsertMode === 'code' ? 'CODE' : 'NAME';
             modeBtn.title = currentInsertMode === 'code'
                 ? 'Click to switch: inserts ICD-10-AM code into #diagnosis-name'
                 : 'Click to switch: inserts diagnosis name into #diagnosis-name';
@@ -670,8 +699,9 @@
         wrapper.appendChild(rightControls);
         wrapper.appendChild(dropdown);
 
+        // Place wrapper directly ABOVE #diagnosis-name
         if (targetInput.parentNode) {
-            targetInput.parentNode.insertBefore(wrapper, targetInput.nextSibling);
+            targetInput.parentNode.insertBefore(wrapper, targetInput);
         }
 
         function hideDropdown() {
@@ -691,10 +721,13 @@
             openDropdown();
         }
 
-        function renderResults(results, hintText) {
+        function renderResults(results, hintText, hadPayload) {
             dropdown.innerHTML = '';
             if (results.length === 0) {
-                showMessage('No matching ICD-10-AM codes found in hospital dictionary.', false);
+                const msg = hadPayload
+                    ? 'Hospital API responded, but no ICD-10-AM entries matched this format.'
+                    : 'No matching ICD-10-AM codes found in hospital dictionary.';
+                showMessage(msg, false);
                 return;
             }
 
@@ -760,14 +793,14 @@
             }
 
             const reqId = ++requestCounter;
-            showMessage('Searching hospital ICD-10-AM dictionary...', false);
+            showMessage('Searching hospital ICD-10-AM...', false);
 
             debounceTimer = setTimeout(() => {
                 searchWithFallback(
                     val,
                     reqId,
-                    (results, hintText) => renderResults(results, hintText),
-                    () => showMessage('Unable to query hospital API. Type 2 chars in the box above first, then retry.', true)
+                    (results, hintText, hadPayload) => renderResults(results, hintText, hadPayload),
+                    (err) => showMessage(`Hospital API error (${err && err.message ? err.message : 'blocked'}). Type 2 chars in the box below first.`, true)
                 );
             }, 260);
         });
