@@ -1,6 +1,6 @@
 {
-  "commit": "af2087c1e3fc7457b9a7715cac0c92b347a13c93",
-  "updatedAt": "2026-12-20T16:09:21.644Z",
+  "commit": "b62b5e928e9a3e7d4db6a9eb66429cd494db03d6",
+  "updatedAt": "2026-12-20T18:57:46.723Z",
   "masterVersion": "3.2",
   "scripts": [
     "api_inspector.js",
@@ -9,6 +9,7 @@
     "css_picker.js",
     "dblclick.js",
     "ecg_print.js",
+    "icd10_smart_helper.js",
     "lab_barcode_print.js",
     "login.js",
     "login_star.js",
