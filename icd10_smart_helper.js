@@ -1,4 +1,4 @@
-// @name Smart ICD-10 Diagnosis Helper
+// @name Smart ICD-10-AM Diagnosis Helper
 // @match https://apphiss1vi.moh.gov.sa/*
 
 (function () {
@@ -7,7 +7,7 @@
     const WRAPPER_ID = 'ngh-icd10-helper-wrapper';
     const STYLE_ID = 'ngh-icd10-helper-style';
     const TARGET_SELECTOR = '#diagnosis-name';
-    const API_URL = 'https://clinicaltables.nlm.nih.gov/api/icd10cm/v3/search';
+    const HOSPITAL_API_PATH = '/csi-api/csi-java-ehr-template/ehr/opd/medicalDictionary/filter-disease-grid-data';
     const MODE_STORAGE_KEY = 'ngh_icd10_insert_mode';
 
     // Common ER abbreviations mapped to searchable medical terms
@@ -45,11 +45,8 @@
         aom: 'acute otitis media',
         fx: 'fracture',
         lacer: 'laceration',
-        ht: 'hypertension',
         ap: 'abdominal pain',
-        n: 'nausea',
         nv: 'nausea vomiting',
-        v: 'vomiting',
         ha: 'headache',
         lba: 'low back pain',
         lbp: 'low back pain',
@@ -59,6 +56,7 @@
         loc: 'syncope'
     };
 
+    const capturedHeaders = {};
     let debounceTimer = null;
     let requestCounter = 0;
     let currentInsertMode = 'name';
@@ -85,209 +83,335 @@
         }
     }
 
+    // Passively capture auth and hospital context headers from same-origin API requests
+    function installHeaderCapture() {
+        const HEADER_KEYS = ['authorization', 'x-group', 'x-hospital', 'x-location', 'x-user', 'x-module'];
+
+        function storeHeader(key, value) {
+            if (!key || !value) return;
+            const lower = String(key).toLowerCase();
+            if (HEADER_KEYS.includes(lower)) {
+                capturedHeaders[lower] = String(value);
+            }
+        }
+
+        try {
+            const origSetRequestHeader = window.XMLHttpRequest.prototype.setRequestHeader;
+            if (origSetRequestHeader && !window.XMLHttpRequest.prototype.__nghHeaderHooked) {
+                window.XMLHttpRequest.prototype.__nghHeaderHooked = true;
+                window.XMLHttpRequest.prototype.setRequestHeader = function (name, value) {
+                    storeHeader(name, value);
+                    return origSetRequestHeader.apply(this, arguments);
+                };
+            }
+        } catch (e) {
+            // Ignore hook errors silently
+        }
+
+        try {
+            const origFetch = window.fetch;
+            if (typeof origFetch === 'function' && !origFetch.__nghHeaderHooked) {
+                const wrappedFetch = function (input, init) {
+                    try {
+                        const headers = init && init.headers;
+                        if (headers) {
+                            if (typeof headers.forEach === 'function') {
+                                headers.forEach((v, k) => storeHeader(k, v));
+                            } else if (Array.isArray(headers)) {
+                                headers.forEach((pair) => {
+                                    if (pair && pair.length >= 2) storeHeader(pair[0], pair[1]);
+                                });
+                            } else if (typeof headers === 'object') {
+                                Object.keys(headers).forEach((k) => storeHeader(k, headers[k]));
+                            }
+                        }
+                    } catch (err) {
+                        // Ignore header parsing errors
+                    }
+                    return origFetch.apply(this, arguments);
+                };
+                wrappedFetch.__nghHeaderHooked = true;
+                window.fetch = wrappedFetch;
+            }
+        } catch (e) {
+            // Ignore hook errors silently
+        }
+    }
+
     function injectStyles() {
-        if (document.getElementById(STYLE_ID)) return;
+        const oldStyle = document.getElementById(STYLE_ID);
+        if (oldStyle) oldStyle.remove();
+
         const style = document.createElement('style');
         style.id = STYLE_ID;
         style.textContent = `
             #${WRAPPER_ID} {
-                position: relative;
-                display: flex;
-                align-items: center;
-                gap: 8px;
-                width: 100%;
-                box-sizing: border-box;
-                margin-top: 6px;
-                margin-bottom: 6px;
-                padding: 6px 8px;
-                border-radius: 10px;
-                background: linear-gradient(135deg, #0d7a4f 0%, #149963 60%, #1ab374 100%);
-                border: 1px solid #0a6340;
-                box-shadow: 0 3px 10px rgba(13, 122, 79, 0.22);
-                font-family: "Segoe UI", Tahoma, Arial, sans-serif;
-                direction: ltr;
-                z-index: 9999;
+                position: relative !important;
+                display: flex !important;
+                flex-direction: row !important;
+                flex-wrap: nowrap !important;
+                align-items: center !important;
+                justify-content: space-between !important;
+                gap: 8px !important;
+                width: 100% !important;
+                max-width: 100% !important;
+                min-width: 0 !important;
+                box-sizing: border-box !important;
+                margin: 6px 0 !important;
+                padding: 6px 8px !important;
+                border-radius: 10px !important;
+                background: linear-gradient(135deg, #0d7a4f 0%, #149963 60%, #1ab374 100%) !important;
+                border: 1px solid #0a6340 !important;
+                box-shadow: 0 3px 10px rgba(13, 122, 79, 0.22) !important;
+                font-family: "Segoe UI", Tahoma, Arial, sans-serif !important;
+                direction: ltr !important;
+                overflow: visible !important;
+                z-index: 9999 !important;
+                float: none !important;
+            }
+
+            #${WRAPPER_ID} * {
+                box-sizing: border-box !important;
+                float: none !important;
+                font-family: "Segoe UI", Tahoma, Arial, sans-serif !important;
             }
 
             #${WRAPPER_ID} .ngh-icd-search-box {
-                position: relative;
-                flex: 1 1 auto;
-                display: flex;
-                align-items: center;
-                min-width: 0;
+                position: relative !important;
+                flex: 1 1 auto !important;
+                display: flex !important;
+                align-items: center !important;
+                min-width: 120px !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                background: transparent !important;
             }
 
             #${WRAPPER_ID} .ngh-icd-input {
-                width: 100%;
-                height: 32px;
-                padding: 4px 28px 4px 10px;
-                border: 1px solid rgba(255, 255, 255, 0.5);
-                border-radius: 7px;
-                background: #ffffff;
-                color: #163325;
-                font-size: 13px;
-                font-weight: 500;
-                outline: none;
-                box-sizing: border-box;
-                transition: box-shadow 0.15s ease, border-color 0.15s ease;
+                position: static !important;
+                display: block !important;
+                width: 100% !important;
+                height: 32px !important;
+                min-height: 32px !important;
+                margin: 0 !important;
+                padding: 4px 28px 4px 10px !important;
+                border: 1px solid rgba(255, 255, 255, 0.55) !important;
+                border-radius: 7px !important;
+                background: #ffffff !important;
+                color: #163325 !important;
+                font-size: 13px !important;
+                font-weight: 500 !important;
+                line-height: 22px !important;
+                outline: none !important;
+                box-shadow: none !important;
             }
 
             #${WRAPPER_ID} .ngh-icd-input::placeholder {
-                color: #6b8a7a;
-                font-weight: 400;
+                color: #6b8a7a !important;
+                font-weight: 400 !important;
             }
 
             #${WRAPPER_ID} .ngh-icd-input:focus {
-                border-color: #a7f3d0;
-                box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.35);
+                border-color: #a7f3d0 !important;
+                box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35) !important;
             }
 
             #${WRAPPER_ID} .ngh-icd-clear {
-                position: absolute;
-                right: 6px;
-                width: 18px;
-                height: 18px;
-                border: none;
-                border-radius: 50%;
-                background: #e2ebe6;
-                color: #365748;
-                font-size: 12px;
-                line-height: 18px;
-                text-align: center;
-                cursor: pointer;
-                padding: 0;
-                display: none;
+                position: absolute !important;
+                right: 6px !important;
+                top: 50% !important;
+                transform: translateY(-50%) !important;
+                width: 18px !important;
+                height: 18px !important;
+                min-width: 18px !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                border: none !important;
+                border-radius: 50% !important;
+                background: #e2ebe6 !important;
+                color: #365748 !important;
+                font-size: 12px !important;
+                line-height: 18px !important;
+                text-align: center !important;
+                cursor: pointer !important;
+                display: none !important;
             }
 
-            #${WRAPPER_ID} .ngh-icd-clear:hover {
-                background: #c7d9cf;
-                color: #133123;
+            #${WRAPPER_ID} .ngh-icd-clear.visible {
+                display: block !important;
+            }
+
+            #${WRAPPER_ID} .ngh-icd-right-controls {
+                position: static !important;
+                flex: 0 0 auto !important;
+                display: flex !important;
+                flex-direction: row !important;
+                flex-wrap: nowrap !important;
+                align-items: center !important;
+                gap: 6px !important;
+                margin: 0 !important;
+                padding: 0 !important;
             }
 
             #${WRAPPER_ID} .ngh-icd-mode-btn {
-                flex: 0 0 auto;
-                height: 28px;
-                padding: 0 9px;
-                border: 1px solid rgba(255, 255, 255, 0.4);
-                border-radius: 6px;
-                background: rgba(255, 255, 255, 0.16);
-                color: #ffffff;
-                font-size: 11px;
-                font-weight: 700;
-                letter-spacing: 0.3px;
-                cursor: pointer;
-                white-space: nowrap;
-                transition: background 0.15s ease;
+                position: static !important;
+                flex: 0 0 auto !important;
+                display: inline-flex !important;
+                align-items: center !important;
+                justify-content: center !important;
+                width: auto !important;
+                height: 28px !important;
+                min-height: 28px !important;
+                margin: 0 !important;
+                padding: 0 10px !important;
+                border: 1px solid rgba(255, 255, 255, 0.45) !important;
+                border-radius: 6px !important;
+                background: rgba(255, 255, 255, 0.18) !important;
+                color: #ffffff !important;
+                font-size: 11px !important;
+                font-weight: 700 !important;
+                line-height: 1 !important;
+                letter-spacing: 0.3px !important;
+                cursor: pointer !important;
+                white-space: nowrap !important;
+                text-transform: none !important;
+                box-shadow: none !important;
             }
 
             #${WRAPPER_ID} .ngh-icd-mode-btn:hover {
-                background: rgba(255, 255, 255, 0.28);
+                background: rgba(255, 255, 255, 0.3) !important;
             }
 
             #${WRAPPER_ID} .ngh-icd-brand {
-                flex: 0 0 auto;
-                padding: 4px 10px;
-                border-radius: 999px;
-                background: rgba(0, 0, 0, 0.22);
-                border: 1px solid rgba(255, 255, 255, 0.25);
-                color: #ecfdf5;
-                font-size: 11px;
-                font-weight: 700;
-                letter-spacing: 0.4px;
-                white-space: nowrap;
-                user-select: none;
+                position: static !important;
+                flex: 0 0 auto !important;
+                display: inline-flex !important;
+                align-items: center !important;
+                justify-content: center !important;
+                width: auto !important;
+                height: 28px !important;
+                margin: 0 !important;
+                padding: 0 10px !important;
+                border-radius: 999px !important;
+                background: rgba(0, 0, 0, 0.28) !important;
+                border: 1px solid rgba(255, 255, 255, 0.25) !important;
+                color: #ecfdf5 !important;
+                font-size: 11px !important;
+                font-weight: 700 !important;
+                line-height: 1 !important;
+                letter-spacing: 0.3px !important;
+                white-space: nowrap !important;
+                user-select: none !important;
             }
 
             #${WRAPPER_ID} .ngh-icd-dropdown {
-                position: absolute;
-                top: calc(100% + 5px);
-                left: 0;
-                right: 0;
-                max-height: 290px;
-                overflow-y: auto;
-                background: #ffffff;
-                border: 1px solid #0d7a4f;
-                border-radius: 9px;
-                box-shadow: 0 10px 26px rgba(10, 56, 36, 0.22);
-                display: none;
-                z-index: 100000;
+                position: absolute !important;
+                top: calc(100% + 5px) !important;
+                left: 0 !important;
+                right: 0 !important;
+                max-height: 300px !important;
+                overflow-y: auto !important;
+                background: #ffffff !important;
+                border: 1px solid #0d7a4f !important;
+                border-radius: 9px !important;
+                box-shadow: 0 10px 26px rgba(10, 56, 36, 0.24) !important;
+                display: none !important;
+                z-index: 100000 !important;
+            }
+
+            #${WRAPPER_ID} .ngh-icd-dropdown.open {
+                display: block !important;
             }
 
             #${WRAPPER_ID} .ngh-icd-status {
-                padding: 10px 12px;
-                color: #4f6f60;
-                font-size: 12px;
-                text-align: center;
+                padding: 10px 12px !important;
+                color: #4f6f60 !important;
+                font-size: 12px !important;
+                text-align: center !important;
             }
 
             #${WRAPPER_ID} .ngh-icd-status.error {
-                color: #b42318;
+                color: #b42318 !important;
             }
 
             #${WRAPPER_ID} .ngh-icd-hint {
-                padding: 5px 12px;
-                background: #ecfdf5;
-                border-bottom: 1px solid #d1fae5;
-                color: #065f46;
-                font-size: 11px;
-                font-weight: 600;
+                padding: 6px 12px !important;
+                background: #ecfdf5 !important;
+                border-bottom: 1px solid #d1fae5 !important;
+                color: #065f46 !important;
+                font-size: 11px !important;
+                font-weight: 600 !important;
             }
 
             #${WRAPPER_ID} .ngh-icd-item {
-                display: flex;
-                align-items: center;
-                gap: 8px;
-                padding: 8px 10px;
-                border-bottom: 1px solid #edf2ef;
-                cursor: pointer;
-                transition: background 0.12s ease;
+                position: static !important;
+                display: flex !important;
+                flex-direction: row !important;
+                align-items: center !important;
+                gap: 8px !important;
+                padding: 8px 10px !important;
+                margin: 0 !important;
+                border-bottom: 1px solid #edf2ef !important;
+                cursor: pointer !important;
+                background: #ffffff !important;
             }
 
             #${WRAPPER_ID} .ngh-icd-item:last-child {
-                border-bottom: none;
+                border-bottom: none !important;
             }
 
             #${WRAPPER_ID} .ngh-icd-item:hover {
-                background: #ecfdf5;
+                background: #ecfdf5 !important;
             }
 
             #${WRAPPER_ID} .ngh-icd-code {
-                flex: 0 0 auto;
-                min-width: 62px;
-                padding: 3px 7px;
-                border-radius: 5px;
-                background: #0d7a4f;
-                color: #ffffff;
-                font-size: 12px;
-                font-weight: 700;
-                text-align: center;
-                letter-spacing: 0.3px;
+                position: static !important;
+                flex: 0 0 auto !important;
+                min-width: 64px !important;
+                padding: 3px 7px !important;
+                border-radius: 5px !important;
+                background: #0d7a4f !important;
+                color: #ffffff !important;
+                font-size: 12px !important;
+                font-weight: 700 !important;
+                line-height: 1.3 !important;
+                text-align: center !important;
+                white-space: nowrap !important;
             }
 
             #${WRAPPER_ID} .ngh-icd-name {
-                flex: 1 1 auto;
-                color: #1c2e25;
-                font-size: 12.5px;
-                line-height: 1.3;
-                word-break: break-word;
+                position: static !important;
+                flex: 1 1 auto !important;
+                min-width: 0 !important;
+                color: #1c2e25 !important;
+                font-size: 12.5px !important;
+                line-height: 1.35 !important;
+                word-break: break-word !important;
+                text-align: left !important;
             }
 
             #${WRAPPER_ID} .ngh-icd-copy {
-                flex: 0 0 auto;
-                padding: 3px 7px;
-                border: 1px solid #b8d8c7;
-                border-radius: 5px;
-                background: #f4fbf7;
-                color: #0d7a4f;
-                font-size: 11px;
-                font-weight: 600;
-                cursor: pointer;
+                position: static !important;
+                flex: 0 0 auto !important;
+                width: auto !important;
+                height: auto !important;
+                margin: 0 !important;
+                padding: 3px 8px !important;
+                border: 1px solid #b8d8c7 !important;
+                border-radius: 5px !important;
+                background: #f4fbf7 !important;
+                color: #0d7a4f !important;
+                font-size: 11px !important;
+                font-weight: 600 !important;
+                line-height: 1.3 !important;
+                cursor: pointer !important;
+                white-space: nowrap !important;
             }
 
             #${WRAPPER_ID} .ngh-icd-copy:hover {
-                background: #0d7a4f;
-                color: #ffffff;
-                border-color: #0d7a4f;
+                background: #0d7a4f !important;
+                color: #ffffff !important;
+                border-color: #0d7a4f !important;
             }
         `;
         document.head.appendChild(style);
@@ -356,70 +480,113 @@
     function buildFuzzyVariants(term) {
         const variants = [];
         const t = term.trim().toLowerCase();
-        if (t.length < 4) return variants;
+        if (t.length < 3) return variants;
 
-        // Variant 1: collapse repeated letters (e.g., pnuemonia/astthma)
         const deduped = t.replace(/(.)\1+/g, '$1');
         if (deduped !== t && deduped.length >= 3) variants.push(deduped);
 
-        // Variant 2: trim last 1-2 characters for prefix match
-        variants.push(t.slice(0, t.length - 1));
+        if (t.length >= 4) variants.push(t.slice(0, t.length - 1));
         if (t.length >= 5) variants.push(t.slice(0, t.length - 2));
-
-        // Variant 3: prefix of first 4 chars for severe typos
         if (t.length >= 6) variants.push(t.slice(0, 4));
 
         return [...new Set(variants)];
     }
 
-    function queryApi(term, callback) {
-        const url = `${API_URL}?sf=code,name&maxList=12&terms=${encodeURIComponent(term)}`;
-        GM_xmlhttpRequest({
+    // Flexibly extract leaf ICD-10-AM disease nodes from the hospital JSON tree/array
+    function extractHospitalResults(payload) {
+        const found = [];
+        const seen = new Set();
+
+        function isIcdCode(val) {
+            if (typeof val !== 'string') return false;
+            const s = val.trim();
+            return /^[A-Z]\d{2}(\.\d{1,4})?$/i.test(s);
+        }
+
+        function walk(node) {
+            if (!node) return;
+            if (Array.isArray(node)) {
+                node.forEach(walk);
+                return;
+            }
+            if (typeof node !== 'object') return;
+
+            const codeRaw = node.icdCode || node.diseaseCode || node.diagnosisCode || node.code || node.icd10Code || node.icd_code || '';
+            const nameRaw = node.diseaseName || node.diagnosisName || node.icdName || node.description || node.desc || node.name || node.title || node.englishName || '';
+            const children = node.children || node.subDiseases || node.subCategories || node.nodes || node.items || node.childList || null;
+
+            const code = typeof codeRaw === 'string' ? codeRaw.trim() : '';
+            const name = typeof nameRaw === 'string' ? nameRaw.trim() : '';
+
+            const hasChildren = Array.isArray(children) && children.length > 0;
+            if (code && name && isIcdCode(code) && !hasChildren) {
+                const key = `${code.toUpperCase()}|${name.toLowerCase()}`;
+                if (!seen.has(key)) {
+                    seen.add(key);
+                    found.push({ code: code.toUpperCase(), name });
+                }
+            }
+
+            Object.keys(node).forEach((k) => {
+                const val = node[k];
+                if (val && typeof val === 'object') {
+                    walk(val);
+                }
+            });
+        }
+
+        walk(payload);
+
+        // Sort exact prefix/shorter matches first for quick ER scanning
+        return found.slice(0, 25);
+    }
+
+    function queryHospitalApi(term, callback) {
+        const url = `${HOSPITAL_API_PATH}?diseaseName=${encodeURIComponent(term)}&lang=en&internationalization=true`;
+        const headers = Object.assign({ Accept: 'application/json, text/plain, */*' }, capturedHeaders);
+
+        fetch(url, {
             method: 'GET',
-            url: url,
-            timeout: 8000,
-            onload: function (res) {
-                if (res.status < 200 || res.status >= 300) {
-                    callback(new Error(`HTTP ${res.status}`), []);
+            credentials: 'include',
+            headers
+        })
+            .then((res) => {
+                if (!res.ok) {
+                    throw new Error(`HTTP ${res.status}`);
+                }
+                return res.text();
+            })
+            .then((text) => {
+                if (!text || !text.trim()) {
+                    callback(null, []);
                     return;
                 }
-                try {
-                    const data = JSON.parse(res.responseText);
-                    const pairs = Array.isArray(data && data[3]) ? data[3] : [];
-                    const results = pairs.map((item) => ({
-                        code: String(item[0] || '').trim(),
-                        name: String(item[1] || '').trim()
-                    })).filter((r) => r.code && r.name);
-                    callback(null, results);
-                } catch (err) {
-                    callback(err, []);
-                }
-            },
-            onerror: function () {
-                callback(new Error('Network error'), []);
-            },
-            ontimeout: function () {
-                callback(new Error('Request timed out'), []);
-            }
-        });
+                const data = JSON.parse(text);
+                const results = extractHospitalResults(data);
+                callback(null, results);
+            })
+            .catch((err) => {
+                callback(err, []);
+            });
     }
 
     function searchWithFallback(rawQuery, reqId, onResults, onError) {
         const { term, expandedFrom } = expandAbbreviation(rawQuery);
 
-        queryApi(term, (err, results) => {
+        queryHospitalApi(term, (err, results) => {
             if (reqId !== requestCounter) return;
             if (err) {
                 onError(err);
                 return;
             }
             if (results.length > 0) {
-                const hint = expandedFrom ? `Expanded "${expandedFrom}" to "${term}"` : null;
+                const hint = expandedFrom
+                    ? `Hospital ICD-10-AM | Expanded "${expandedFrom}" to "${term}"`
+                    : 'Hospital ICD-10-AM matches';
                 onResults(results, hint);
                 return;
             }
 
-            // Automatic fuzzy fallback when no exact match is found
             const variants = buildFuzzyVariants(term);
             const tryNext = (idx) => {
                 if (reqId !== requestCounter) return;
@@ -428,10 +595,10 @@
                     return;
                 }
                 const alt = variants[idx];
-                queryApi(alt, (altErr, altResults) => {
+                queryHospitalApi(alt, (altErr, altResults) => {
                     if (reqId !== requestCounter) return;
                     if (!altErr && altResults.length > 0) {
-                        onResults(altResults, `Closest matches for "${rawQuery.trim()}"`);
+                        onResults(altResults, `Closest Hospital ICD-10-AM matches for "${rawQuery.trim()}"`);
                     } else {
                         tryNext(idx + 1);
                     }
@@ -455,9 +622,9 @@
         const helperInput = document.createElement('input');
         helperInput.type = 'text';
         helperInput.className = 'ngh-icd-input';
-        helperInput.placeholder = 'Smart ICD-10 search (e.g. pnumonia, UTI, chest pain)...';
+        helperInput.placeholder = 'Smart ICD-10-AM search (e.g. falls, pnumonia, UTI)...';
         helperInput.setAttribute('autocomplete', 'off');
-        helperInput.title = 'Search ICD-10-CM codes with typo tolerance and ER abbreviations';
+        helperInput.title = 'Search hospital ICD-10-AM codes with typo tolerance and ER abbreviations';
 
         const clearBtn = document.createElement('button');
         clearBtn.type = 'button';
@@ -468,18 +635,23 @@
         searchBox.appendChild(helperInput);
         searchBox.appendChild(clearBtn);
 
+        const rightControls = document.createElement('div');
+        rightControls.className = 'ngh-icd-right-controls';
+
         const modeBtn = document.createElement('button');
         modeBtn.type = 'button';
         modeBtn.className = 'ngh-icd-mode-btn';
         const updateModeLabel = () => {
             modeBtn.textContent = currentInsertMode === 'code' ? 'Insert: CODE' : 'Insert: NAME';
             modeBtn.title = currentInsertMode === 'code'
-                ? 'Click to switch: currently inserts ICD-10 code into #diagnosis-name'
-                : 'Click to switch: currently inserts diagnosis name into #diagnosis-name';
+                ? 'Click to switch: inserts ICD-10-AM code into #diagnosis-name'
+                : 'Click to switch: inserts diagnosis name into #diagnosis-name';
         };
         updateModeLabel();
 
-        modeBtn.addEventListener('click', () => {
+        modeBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
             saveInsertMode(currentInsertMode === 'name' ? 'code' : 'name');
             updateModeLabel();
         });
@@ -488,12 +660,14 @@
         brandBadge.className = 'ngh-icd-brand';
         brandBadge.textContent = 'by Tech Abdullah';
 
+        rightControls.appendChild(modeBtn);
+        rightControls.appendChild(brandBadge);
+
         const dropdown = document.createElement('div');
         dropdown.className = 'ngh-icd-dropdown';
 
         wrapper.appendChild(searchBox);
-        wrapper.appendChild(modeBtn);
-        wrapper.appendChild(brandBadge);
+        wrapper.appendChild(rightControls);
         wrapper.appendChild(dropdown);
 
         if (targetInput.parentNode) {
@@ -501,7 +675,11 @@
         }
 
         function hideDropdown() {
-            dropdown.style.display = 'none';
+            dropdown.classList.remove('open');
+        }
+
+        function openDropdown() {
+            dropdown.classList.add('open');
         }
 
         function showMessage(text, isError) {
@@ -510,13 +688,13 @@
             status.className = isError ? 'ngh-icd-status error' : 'ngh-icd-status';
             status.textContent = text;
             dropdown.appendChild(status);
-            dropdown.style.display = 'block';
+            openDropdown();
         }
 
         function renderResults(results, hintText) {
             dropdown.innerHTML = '';
             if (results.length === 0) {
-                showMessage('No matching ICD-10 codes found.', false);
+                showMessage('No matching ICD-10-AM codes found in hospital dictionary.', false);
                 return;
             }
 
@@ -554,7 +732,7 @@
                     const valueToInsert = currentInsertMode === 'code' ? item.code : item.name;
                     setNativeInputValue(targetInput, valueToInsert);
                     helperInput.value = `${item.code} - ${item.name}`;
-                    clearBtn.style.display = 'block';
+                    clearBtn.classList.add('visible');
                     hideDropdown();
                 });
 
@@ -564,12 +742,16 @@
                 dropdown.appendChild(row);
             });
 
-            dropdown.style.display = 'block';
+            openDropdown();
         }
 
         helperInput.addEventListener('input', () => {
             const val = helperInput.value.trim();
-            clearBtn.style.display = val ? 'block' : 'none';
+            if (val) {
+                clearBtn.classList.add('visible');
+            } else {
+                clearBtn.classList.remove('visible');
+            }
 
             if (debounceTimer) clearTimeout(debounceTimer);
             if (val.length < 2) {
@@ -578,14 +760,14 @@
             }
 
             const reqId = ++requestCounter;
-            showMessage('Searching ICD-10...', false);
+            showMessage('Searching hospital ICD-10-AM dictionary...', false);
 
             debounceTimer = setTimeout(() => {
                 searchWithFallback(
                     val,
                     reqId,
                     (results, hintText) => renderResults(results, hintText),
-                    () => showMessage('Search service unavailable. Please check network.', true)
+                    () => showMessage('Unable to query hospital API. Type 2 chars in the box above first, then retry.', true)
                 );
             }, 260);
         });
@@ -598,7 +780,7 @@
 
         clearBtn.addEventListener('click', () => {
             helperInput.value = '';
-            clearBtn.style.display = 'none';
+            clearBtn.classList.remove('visible');
             hideDropdown();
             helperInput.focus();
         });
@@ -617,7 +799,7 @@
         }
     }
 
-    // Initial check + resilient dynamic DOM observer
+    installHeaderCapture();
     scanForInput();
 
     const observer = new MutationObserver(() => {
