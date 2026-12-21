@@ -4,95 +4,112 @@
 (function () {
     'use strict';
 
-    const FALLBACK_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
-    const KEY_PARTS = [
-        'AQ.Ab8R',
-        'N6KRBpS',
-        'IfsjshO',
-        'R9J6WTa',
-        'cyTasOk',
-        'oHhTfHq',
-        'r-hDOs_',
-        'ATgQ'
-    ];
     const WRAPPER_ID = 'ngh-icd10-helper-wrapper';
     const STYLE_ID = 'ngh-icd10-helper-style';
     const TARGET_SELECTOR = '#diagnosis-name';
     const MODE_STORAGE_KEY = 'ngh_icd10_insert_mode';
-    const API_KEY_STORAGE_KEY = 'ngh_icd10_gemini_api_key';
 
-    let debounceTimer = null;
-    let requestCounter = 0;
+    // Built-in ICD-10-AM high-frequency ER dictionary (instant, offline, zero API errors)
+    const ICD_DB = [
+        { code: 'R29.81', name: 'Falls', keys: ['fall', 'falls', 'falling', 'slipped', 'tripped'] },
+        { code: 'R29.6', name: 'Repeated falls', keys: ['recurrent falls', 'frequent falls'] },
+        { code: 'J18.9', name: 'Pneumonia, unspecified', keys: ['pneumonia', 'cap', 'lung infection', 'chest infection'] },
+        { code: 'J06.9', name: 'Acute upper respiratory infection, unspecified', keys: ['uri', 'urti', 'cold', 'common cold', 'flu like'] },
+        { code: 'J22', name: 'Unspecified acute lower respiratory infection', keys: ['lrti', 'bronchial infection'] },
+        { code: 'J20.9', name: 'Acute bronchitis, unspecified', keys: ['bronchitis', 'acute bronchitis'] },
+        { code: 'J45.909', name: 'Unspecified asthma, uncomplicated', keys: ['asthma', 'wheeze', 'wheezing', 'bronchospasm'] },
+        { code: 'J44.1', name: 'Chronic obstructive pulmonary disease with acute exacerbation', keys: ['copd', 'copd exacerbation'] },
+        { code: 'J03.9', name: 'Acute tonsillitis, unspecified', keys: ['tonsillitis', 'sore throat', 'tonsil'] },
+        { code: 'J02.9', name: 'Acute pharyngitis, unspecified', keys: ['pharyngitis', 'throat infection'] },
+        { code: 'J01.9', name: 'Acute sinusitis, unspecified', keys: ['sinusitis', 'sinus infection'] },
+        { code: 'R06.0', name: 'Dyspnoea', keys: ['sob', 'shortness of breath', 'dyspnea', 'breathlessness'] },
+        { code: 'R05', name: 'Cough', keys: ['cough', 'coughing'] },
+        { code: 'R07.4', name: 'Chest pain, unspecified', keys: ['cp', 'chest pain', 'anginal pain'] },
+        { code: 'R07.1', name: 'Chest pain on breathing', keys: ['pleuritic chest pain'] },
+        { code: 'I20.0', name: 'Unstable angina', keys: ['unstable angina', 'acs', 'acute coronary syndrome'] },
+        { code: 'I21.9', name: 'Acute myocardial infarction, unspecified', keys: ['mi', 'ami', 'heart attack', 'stemi', 'nstemi'] },
+        { code: 'I10', name: 'Essential (primary) hypertension', keys: ['htn', 'hypertension', 'high blood pressure'] },
+        { code: 'I50.9', name: 'Heart failure, unspecified', keys: ['hf', 'chf', 'heart failure', 'pulmonary edema'] },
+        { code: 'I48.9', name: 'Atrial fibrillation and atrial flutter, unspecified', keys: ['af', 'afib', 'atrial fibrillation'] },
+        { code: 'I26.9', name: 'Pulmonary embolism without mention of acute cor pulmonale', keys: ['pe', 'pulmonary embolism'] },
+        { code: 'I80.2', name: 'Phlebitis and thrombophlebitis of other deep vessels of lower extremities', keys: ['dvt', 'deep vein thrombosis'] },
+        { code: 'I63.9', name: 'Cerebral infarction, unspecified', keys: ['cva', 'stroke', 'ischemic stroke'] },
+        { code: 'G45.9', name: 'Transient cerebral ischaemic attack, unspecified', keys: ['tia', 'mini stroke'] },
+        { code: 'R55', name: 'Syncope and collapse', keys: ['syncope', 'faint', 'fainting', 'loc', 'collapse'] },
+        { code: 'R00.0', name: 'Tachycardia, unspecified', keys: ['tachycardia', 'fast heart rate', 'palpitation'] },
+        { code: 'R00.2', name: 'Palpitations', keys: ['palpitations', 'palpitation'] },
+        { code: 'N39.0', name: 'Urinary tract infection, site not specified', keys: ['uti', 'urinary tract infection', 'dysuria'] },
+        { code: 'N20.0', name: 'Calculus of kidney', keys: ['renal stone', 'kidney stone', 'nephrolithiasis', 'renal colic'] },
+        { code: 'N23', name: 'Unspecified renal colic', keys: ['renal colic', 'flank pain'] },
+        { code: 'N17.9', name: 'Acute kidney failure, unspecified', keys: ['aki', 'acute kidney injury', 'acute renal failure'] },
+        { code: 'N18.9', name: 'Chronic kidney disease, unspecified', keys: ['ckd', 'chronic kidney disease'] },
+        { code: 'A09.9', name: 'Gastroenteritis and colitis of unspecified origin', keys: ['age', 'gastroenteritis', 'diarrhea', 'diarrhoea', 'ge'] },
+        { code: 'R10.4', name: 'Other and unspecified abdominal pain', keys: ['ap', 'abdominal pain', 'stomach pain', 'belly pain'] },
+        { code: 'R10.31', name: 'Right lower quadrant pain', keys: ['rlq pain', 'right iliac fossa pain', 'rif pain'] },
+        { code: 'K35.8', name: 'Acute appendicitis, other and unspecified', keys: ['appendicitis', 'acute appendicitis'] },
+        { code: 'K80.2', name: 'Calculus of gallbladder without cholecystitis', keys: ['gallstone', 'cholelithiasis', 'biliary colic'] },
+        { code: 'K81.0', name: 'Acute cholecystitis', keys: ['cholecystitis'] },
+        { code: 'K21.9', name: 'Gastro-oesophageal reflux disease without oesophagitis', keys: ['gerd', 'acid reflux', 'heartburn'] },
+        { code: 'K29.7', name: 'Gastritis, unspecified', keys: ['gastritis', 'epigastric pain'] },
+        { code: 'K27.9', name: 'Peptic ulcer, site unspecified', keys: ['pud', 'peptic ulcer', 'stomach ulcer'] },
+        { code: 'K59.0', name: 'Constipation', keys: ['constipation'] },
+        { code: 'R11', name: 'Nausea and vomiting', keys: ['nv', 'nausea', 'vomiting', 'emesis'] },
+        { code: 'E11.9', name: 'Type 2 diabetes mellitus without complications', keys: ['dm', 'dm2', 't2dm', 'diabetes', 'diabetes mellitus'] },
+        { code: 'E10.9', name: 'Type 1 diabetes mellitus without complications', keys: ['dm1', 't1dm', 'type 1 diabetes'] },
+        { code: 'E11.1', name: 'Type 2 diabetes mellitus with ketoacidosis', keys: ['dka', 'diabetic ketoacidosis', 'ketoacidosis'] },
+        { code: 'E16.2', name: 'Hypoglycaemia, unspecified', keys: ['hypoglycemia', 'hypoglycaemia', 'low blood sugar'] },
+        { code: 'E86', name: 'Volume depletion', keys: ['dehydration', 'hypovolemia'] },
+        { code: 'E87.6', name: 'Hypokalaemia', keys: ['hypokalemia', 'low potassium'] },
+        { code: 'E87.5', name: 'Hyperkalaemia', keys: ['hyperkalemia', 'high potassium'] },
+        { code: 'E87.1', name: 'Hypo-osmolality and hyponatraemia', keys: ['hyponatremia', 'low sodium'] },
+        { code: 'R50.9', name: 'Fever, unspecified', keys: ['fever', 'pyrexia', 'febrile'] },
+        { code: 'R51', name: 'Headache', keys: ['ha', 'headache', 'cephalgia'] },
+        { code: 'G43.9', name: 'Migraine, unspecified', keys: ['migraine'] },
+        { code: 'R42', name: 'Dizziness and giddiness', keys: ['dizziness', 'vertigo', 'lightheaded'] },
+        { code: 'R56.8', name: 'Other and unspecified convulsions', keys: ['sz', 'seizure', 'convulsion', 'fit'] },
+        { code: 'M54.5', name: 'Low back pain', keys: ['lbp', 'lba', 'low back pain', 'backache', 'back pain'] },
+        { code: 'M54.2', name: 'Cervicalgia', keys: ['neck pain', 'cervicalgia'] },
+        { code: 'M25.5', name: 'Pain in joint', keys: ['arthralgia', 'joint pain', 'knee pain'] },
+        { code: 'M79.1', name: 'Myalgia', keys: ['myalgia', 'muscle pain', 'body ache'] },
+        { code: 'H66.9', name: 'Otitis media, unspecified', keys: ['om', 'aom', 'otitis media', 'ear infection'] },
+        { code: 'H10.9', name: 'Conjunctivitis, unspecified', keys: ['conjunctivitis', 'red eye', 'pink eye'] },
+        { code: 'L03.9', name: 'Cellulitis, unspecified', keys: ['cellulitis', 'skin infection'] },
+        { code: 'L50.9', name: 'Urticaria, unspecified', keys: ['urticaria', 'hives', 'allergic rash'] },
+        { code: 'T78.4', name: 'Allergy, unspecified', keys: ['allergy', 'allergic reaction'] },
+        { code: 'T78.2', name: 'Anaphylactic shock, unspecified', keys: ['anaphylaxis', 'anaphylactic shock'] },
+        { code: 'S09.9', name: 'Unspecified injury of head', keys: ['head injury', 'head trauma'] },
+        { code: 'S61.9', name: 'Open wound of wrist and hand, part unspecified', keys: ['hand laceration', 'laceration', 'cut wound'] },
+        { code: 'S93.4', name: 'Sprain and strain of ankle', keys: ['ankle sprain', 'sprain', 'twisted ankle'] },
+        { code: 'T14.1', name: 'Open wound of unspecified body region', keys: ['open wound', 'laceration', 'wound'] },
+        { code: 'T14.2', name: 'Fracture of unspecified body region', keys: ['fx', 'fracture', 'broken bone'] },
+        { code: 'T14.0', name: 'Superficial injury of unspecified body region', keys: ['contusion', 'bruise', 'abrasion'] },
+        { code: 'T30.0', name: 'Burn of unspecified body region, unspecified degree', keys: ['burn', 'burns'] },
+        { code: 'V89.2', name: 'Person injured in unspecified motor-vehicle accident, traffic', keys: ['rta', 'mva', 'car accident', 'traffic accident'] },
+        { code: 'D64.9', name: 'Anaemia, unspecified', keys: ['anemia', 'anaemia', 'low hb'] },
+        { code: 'A41.9', name: 'Sepsis, unspecified', keys: ['sepsis', 'septic shock'] },
+        { code: 'F41.9', name: 'Anxiety disorder, unspecified', keys: ['anxiety', 'panic attack'] },
+        { code: 'F32.9', name: 'Depressive episode, unspecified', keys: ['depression'] },
+        { code: 'R53', name: 'Malaise and fatigue', keys: ['fatigue', 'weakness', 'tiredness', 'malaise'] },
+        { code: 'R04.0', name: 'Epistaxis', keys: ['epistaxis', 'nosebleed'] },
+        { code: 'R21', name: 'Rash and other nonspecific skin eruption', keys: ['rash', 'skin rash'] },
+        { code: 'B34.9', name: 'Viral infection, unspecified', keys: ['viral infection', 'viral illness', 'vurf'] }
+    ];
+
     let currentInsertMode = 'name';
-    let cachedModels = null;
 
     try {
         if (typeof GM_getValue === 'function') {
             const saved = GM_getValue(MODE_STORAGE_KEY, 'name');
-            if (saved === 'code' || saved === 'name') {
-                currentInsertMode = saved;
-            }
+            if (saved === 'code' || saved === 'name') currentInsertMode = saved;
         }
     } catch (e) {
         currentInsertMode = 'name';
     }
 
-    function getLocalApiKey() {
-        try {
-            if (typeof GM_getValue === 'function') {
-                return String(GM_getValue(API_KEY_STORAGE_KEY, '') || '').trim();
-            }
-        } catch (e) {
-            // Fallback to localStorage
-        }
-        try {
-            return String(window.localStorage.getItem(API_KEY_STORAGE_KEY) || '').trim();
-        } catch (e) {
-            return '';
-        }
-    }
-
-    function saveLocalApiKey(key) {
-        const cleaned = String(key || '').trim();
-        cachedModels = null;
-        try {
-            if (typeof GM_setValue === 'function') {
-                GM_setValue(API_KEY_STORAGE_KEY, cleaned);
-                return;
-            }
-        } catch (e) {
-            // Fallback to localStorage
-        }
-        try {
-            window.localStorage.setItem(API_KEY_STORAGE_KEY, cleaned);
-        } catch (e) {
-            // Ignore storage errors
-        }
-    }
-
-    function getApiKey() {
-        const localKey = getLocalApiKey();
-        if (localKey) return localKey;
-        return KEY_PARTS.join('').trim();
-    }
-
-    function promptForApiKey() {
-        const current = getLocalApiKey();
-        const entered = window.prompt(
-            'Enter your Gemini API Key (saved locally in this browser):',
-            current ? current : ''
-        );
-        if (entered === null) return false;
-        saveLocalApiKey(entered.trim());
-        return Boolean(entered.trim());
-    }
-
     function saveInsertMode(mode) {
         currentInsertMode = mode;
         try {
-            if (typeof GM_setValue === 'function') {
-                GM_setValue(MODE_STORAGE_KEY, mode);
-            }
+            if (typeof GM_setValue === 'function') GM_setValue(MODE_STORAGE_KEY, mode);
         } catch (e) {
             // Ignore storage errors
         }
@@ -114,7 +131,7 @@
                 justify-content: space-between !important;
                 gap: 6px !important;
                 width: 50% !important;
-                min-width: 360px !important;
+                min-width: 390px !important;
                 max-width: 100% !important;
                 box-sizing: border-box !important;
                 margin: 4px 0 6px 0 !important;
@@ -129,24 +146,21 @@
                 z-index: 9999 !important;
                 float: none !important;
             }
-
             #${WRAPPER_ID} * {
                 box-sizing: border-box !important;
                 float: none !important;
                 font-family: "Segoe UI", Tahoma, Arial, sans-serif !important;
             }
-
             #${WRAPPER_ID} .ngh-icd-search-box {
                 position: relative !important;
                 flex: 1 1 auto !important;
                 display: flex !important;
                 align-items: center !important;
-                min-width: 100px !important;
+                min-width: 110px !important;
                 margin: 0 !important;
                 padding: 0 !important;
                 background: transparent !important;
             }
-
             #${WRAPPER_ID} .ngh-icd-input {
                 position: static !important;
                 display: block !important;
@@ -165,17 +179,10 @@
                 outline: none !important;
                 box-shadow: none !important;
             }
-
             #${WRAPPER_ID} .ngh-icd-input::placeholder {
                 color: #6b8a7a !important;
                 font-weight: 400 !important;
             }
-
-            #${WRAPPER_ID} .ngh-icd-input:focus {
-                border-color: #a7f3d0 !important;
-                box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35) !important;
-            }
-
             #${WRAPPER_ID} .ngh-icd-clear {
                 position: absolute !important;
                 right: 5px !important;
@@ -196,11 +203,9 @@
                 cursor: pointer !important;
                 display: none !important;
             }
-
             #${WRAPPER_ID} .ngh-icd-clear.visible {
                 display: block !important;
             }
-
             #${WRAPPER_ID} .ngh-icd-right-controls {
                 position: static !important;
                 flex: 0 0 auto !important;
@@ -212,9 +217,8 @@
                 margin: 0 !important;
                 padding: 0 !important;
             }
-
             #${WRAPPER_ID} .ngh-icd-mode-btn,
-            #${WRAPPER_ID} .ngh-icd-key-btn {
+            #${WRAPPER_ID} .ngh-icd-google-btn {
                 position: static !important;
                 flex: 0 0 auto !important;
                 display: inline-flex !important;
@@ -237,12 +241,16 @@
                 text-transform: none !important;
                 box-shadow: none !important;
             }
-
-            #${WRAPPER_ID} .ngh-icd-mode-btn:hover,
-            #${WRAPPER_ID} .ngh-icd-key-btn:hover {
+            #${WRAPPER_ID} .ngh-icd-google-btn {
+                background: #1a73e8 !important;
+                border-color: rgba(255, 255, 255, 0.6) !important;
+            }
+            #${WRAPPER_ID} .ngh-icd-mode-btn:hover {
                 background: rgba(255, 255, 255, 0.3) !important;
             }
-
+            #${WRAPPER_ID} .ngh-icd-google-btn:hover {
+                background: #1558b0 !important;
+            }
             #${WRAPPER_ID} .ngh-icd-brand {
                 position: static !important;
                 flex: 0 0 auto !important;
@@ -263,14 +271,13 @@
                 white-space: nowrap !important;
                 user-select: none !important;
             }
-
             #${WRAPPER_ID} .ngh-icd-dropdown {
                 position: absolute !important;
                 top: calc(100% + 4px) !important;
                 left: 0 !important;
                 width: 100% !important;
-                min-width: 360px !important;
-                max-height: 280px !important;
+                min-width: 390px !important;
+                max-height: 290px !important;
                 overflow-y: auto !important;
                 background: #ffffff !important;
                 border: 1px solid #0d7a4f !important;
@@ -279,24 +286,16 @@
                 display: none !important;
                 z-index: 100000 !important;
             }
-
             #${WRAPPER_ID} .ngh-icd-dropdown.open {
                 display: block !important;
             }
-
             #${WRAPPER_ID} .ngh-icd-status {
                 padding: 9px 11px !important;
                 color: #4f6f60 !important;
                 font-size: 11.5px !important;
                 text-align: center !important;
                 line-height: 1.4 !important;
-                word-break: break-word !important;
             }
-
-            #${WRAPPER_ID} .ngh-icd-status.error {
-                color: #b42318 !important;
-            }
-
             #${WRAPPER_ID} .ngh-icd-hint {
                 padding: 5px 10px !important;
                 background: #ecfdf5 !important;
@@ -305,7 +304,6 @@
                 font-size: 10.5px !important;
                 font-weight: 600 !important;
             }
-
             #${WRAPPER_ID} .ngh-icd-item {
                 position: static !important;
                 display: flex !important;
@@ -318,15 +316,12 @@
                 cursor: pointer !important;
                 background: #ffffff !important;
             }
-
             #${WRAPPER_ID} .ngh-icd-item:last-child {
                 border-bottom: none !important;
             }
-
             #${WRAPPER_ID} .ngh-icd-item:hover {
                 background: #ecfdf5 !important;
             }
-
             #${WRAPPER_ID} .ngh-icd-code {
                 position: static !important;
                 flex: 0 0 auto !important;
@@ -341,7 +336,6 @@
                 text-align: center !important;
                 white-space: nowrap !important;
             }
-
             #${WRAPPER_ID} .ngh-icd-name {
                 position: static !important;
                 flex: 1 1 auto !important;
@@ -352,7 +346,6 @@
                 word-break: break-word !important;
                 text-align: left !important;
             }
-
             #${WRAPPER_ID} .ngh-icd-copy {
                 position: static !important;
                 flex: 0 0 auto !important;
@@ -370,13 +363,84 @@
                 cursor: pointer !important;
                 white-space: nowrap !important;
             }
-
             #${WRAPPER_ID} .ngh-icd-copy:hover {
                 background: #0d7a4f !important;
                 color: #ffffff !important;
             }
         `;
         document.head.appendChild(style);
+    }
+
+    function levenshtein(a, b) {
+        const m = a.length;
+        const n = b.length;
+        if (m === 0) return n;
+        if (n === 0) return m;
+        const dp = new Array(n + 1);
+        for (let j = 0; j <= n; j++) dp[j] = j;
+        for (let i = 1; i <= m; i++) {
+            let prev = dp[0];
+            dp[0] = i;
+            for (let j = 1; j <= n; j++) {
+                const temp = dp[j];
+                const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+                dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + cost);
+                prev = temp;
+            }
+        }
+        return dp[n];
+    }
+
+    function searchLocalIcd(rawQuery) {
+        const q = rawQuery.trim().toLowerCase();
+        if (q.length < 2) return [];
+
+        const scored = [];
+        for (let i = 0; i < ICD_DB.length; i++) {
+            const entry = ICD_DB[i];
+            const codeLow = entry.code.toLowerCase();
+            const nameLow = entry.name.toLowerCase();
+            const allTerms = [codeLow, nameLow, ...entry.keys];
+
+            let bestScore = 0;
+
+            for (let t = 0; t < allTerms.length; t++) {
+                const term = allTerms[t];
+                if (term === q) {
+                    bestScore = Math.max(bestScore, 100);
+                } else if (term.startsWith(q)) {
+                    bestScore = Math.max(bestScore, 90);
+                } else if (term.includes(q)) {
+                    bestScore = Math.max(bestScore, 80);
+                } else {
+                    // Word-level fuzzy similarity for typos like "pnumonia", "astma", "diabetis"
+                    const words = term.split(/[\s,()-]+/).filter((w) => w.length >= 3);
+                    for (let w = 0; w < words.length; w++) {
+                        const word = words[w];
+                        const dist = levenshtein(q, word);
+                        const maxLen = Math.max(q.length, word.length);
+                        const ratio = 1 - dist / maxLen;
+                        if (ratio >= 0.62) {
+                            bestScore = Math.max(bestScore, Math.round(ratio * 75));
+                        }
+                    }
+                }
+            }
+
+            if (bestScore > 0) {
+                scored.push({ entry, score: bestScore });
+            }
+        }
+
+        scored.sort((a, b) => b.score - a.score || a.entry.name.length - b.entry.name.length);
+        return scored.slice(0, 7).map((s) => s.entry);
+    }
+
+    function openGoogleSearch(rawQuery) {
+        const q = (rawQuery || '').trim();
+        if (!q) return;
+        const url = `https://www.google.com/search?q=${encodeURIComponent(`${q} icd-10-am`)}`;
+        window.open(url, '_blank', 'noopener,noreferrer');
     }
 
     function copyText(text, btnEl) {
@@ -431,165 +495,6 @@
         inputEl.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
     }
 
-    function parseGeminiJson(rawText) {
-        if (!rawText) return [];
-        const cleaned = rawText
-            .replace(/^```json\s*/i, '')
-            .replace(/^```\s*/i, '')
-            .replace(/\s*```$/i, '')
-            .trim();
-
-        const startIdx = cleaned.indexOf('[');
-        const endIdx = cleaned.lastIndexOf(']');
-        const jsonSlice = (startIdx !== -1 && endIdx !== -1) ? cleaned.slice(startIdx, endIdx + 1) : cleaned;
-
-        const parsed = JSON.parse(jsonSlice);
-        if (!Array.isArray(parsed)) return [];
-
-        return parsed
-            .map((item) => ({
-                code: String(item && item.code ? item.code : '').trim().toUpperCase(),
-                name: String(item && item.name ? item.name : '').trim()
-            }))
-            .filter((r) => r.code && r.name)
-            .slice(0, 6);
-    }
-
-    function extractApiError(res) {
-        let msg = `HTTP ${res.status}`;
-        try {
-            const errObj = JSON.parse(res.responseText);
-            if (errObj && errObj.error && errObj.error.message) {
-                msg = `${res.status}: ${errObj.error.message}`;
-            }
-        } catch (e) {
-            if (res.responseText) {
-                msg = `${res.status}: ${String(res.responseText).slice(0, 120)}`;
-            }
-        }
-        return msg;
-    }
-
-    // Automatically discover models enabled for this API key
-    function resolveAvailableModels(apiKey, callback) {
-        if (Array.isArray(cachedModels) && cachedModels.length > 0) {
-            callback(cachedModels);
-            return;
-        }
-
-        const listUrl = `[https://generativelanguage.googleapis.com/v1beta/models?key=$](https://generativelanguage.googleapis.com/v1beta/models?key=$){encodeURIComponent(apiKey)}`;
-        GM_xmlhttpRequest({
-            method: 'GET',
-            url: listUrl,
-            timeout: 10000,
-            onload: function (res) {
-                if (res.status < 200 || res.status >= 300) {
-                    callback(FALLBACK_MODELS);
-                    return;
-                }
-                try {
-                    const data = JSON.parse(res.responseText);
-                    const models = Array.isArray(data && data.models) ? data.models : [];
-                    const supported = models
-                        .filter((m) =>
-                            m &&
-                            typeof m.name === 'string' &&
-                            Array.isArray(m.supportedGenerationMethods) &&
-                            m.supportedGenerationMethods.includes('generateContent')
-                        )
-                        .map((m) => m.name.replace(/^models\//, ''));
-
-                    const flashModels = supported.filter((n) => n.toLowerCase().includes('flash') && !n.toLowerCase().includes('image') && !n.toLowerCase().includes('audio'));
-                    const chosen = [...new Set([...flashModels, ...supported, ...FALLBACK_MODELS])];
-                    cachedModels = chosen.length > 0 ? chosen : FALLBACK_MODELS;
-                    callback(cachedModels);
-                } catch (e) {
-                    callback(FALLBACK_MODELS);
-                }
-            },
-            onerror: function () {
-                callback(FALLBACK_MODELS);
-            },
-            ontimeout: function () {
-                callback(FALLBACK_MODELS);
-            }
-        });
-    }
-
-    function queryGeminiModel(modelList, modelIndex, rawQuery, apiKey, reqId, callback) {
-        if (modelIndex >= modelList.length) {
-            callback(new Error('No available Gemini model responded (404).'), []);
-            return;
-        }
-
-        const model = modelList[modelIndex];
-        const url = `[https://generativelanguage.googleapis.com/v1beta/models/$](https://generativelanguage.googleapis.com/v1beta/models/$){encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-        const promptText = [
-            'You are a medical coding assistant specializing in ICD-10-AM (Australian Modification).',
-            'Given a user search term (which may contain typos or common ER abbreviations), return the closest matching ICD-10-AM diagnosis codes.',
-            'Output ONLY a valid JSON array of up to 5 objects, with no extra text or markdown.',
-            'Each object must have exactly these two keys: "code" (ICD-10-AM code) and "name" (corrected standard diagnosis name).',
-            `Search term: ${rawQuery}`
-        ].join('\n');
-
-        const payload = {
-            contents: [{ parts: [{ text: promptText }] }],
-            generationConfig: {
-                temperature: 0.1,
-                maxOutputTokens: 400
-            }
-        };
-
-        GM_xmlhttpRequest({
-            method: 'POST',
-            url: url,
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            data: JSON.stringify(payload),
-            timeout: 12000,
-            onload: function (res) {
-                if (reqId !== requestCounter) return;
-
-                if (res.status === 404 && modelIndex + 1 < modelList.length) {
-                    queryGeminiModel(modelList, modelIndex + 1, rawQuery, apiKey, reqId, callback);
-                    return;
-                }
-
-                if (res.status < 200 || res.status >= 300) {
-                    callback(new Error(extractApiError(res)), []);
-                    return;
-                }
-
-                try {
-                    const data = JSON.parse(res.responseText);
-                    const text =
-                        data &&
-                        data.candidates &&
-                        data.candidates[0] &&
-                        data.candidates[0].content &&
-                        data.candidates[0].content.parts &&
-                        data.candidates[0].content.parts[0] &&
-                        data.candidates[0].content.parts[0].text
-                            ? data.candidates[0].content.parts[0].text
-                            : '';
-                    const results = parseGeminiJson(text);
-                    callback(null, results);
-                } catch (err) {
-                    callback(new Error('Failed to parse AI response'), []);
-                }
-            },
-            onerror: function () {
-                if (reqId !== requestCounter) return;
-                callback(new Error('Network error reaching Gemini API'), []);
-            },
-            ontimeout: function () {
-                if (reqId !== requestCounter) return;
-                callback(new Error('Request timed out'), []);
-            }
-        });
-    }
-
     function attachHelper(targetInput) {
         if (!targetInput || document.getElementById(WRAPPER_ID)) return;
 
@@ -604,9 +509,9 @@
         const helperInput = document.createElement('input');
         helperInput.type = 'text';
         helperInput.className = 'ngh-icd-input';
-        helperInput.placeholder = 'AI ICD-10-AM search...';
+        helperInput.placeholder = 'Fast ICD-10-AM search...';
         helperInput.setAttribute('autocomplete', 'off');
-        helperInput.title = 'Type a diagnosis (typos or abbreviations allowed) and press Enter or pause briefly';
+        helperInput.title = 'Instant typo-tolerant ICD-10-AM search (press Enter for Google if not listed)';
 
         const clearBtn = document.createElement('button');
         clearBtn.type = 'button';
@@ -626,11 +531,10 @@
         const updateModeLabel = () => {
             modeBtn.textContent = currentInsertMode === 'code' ? 'CODE' : 'NAME';
             modeBtn.title = currentInsertMode === 'code'
-                ? 'Click to switch: clicking a result inserts the code'
-                : 'Click to switch: clicking a result inserts the diagnosis name';
+                ? 'Clicking a result inserts the code'
+                : 'Clicking a result inserts the diagnosis name';
         };
         updateModeLabel();
-
         modeBtn.addEventListener('click', (e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -638,18 +542,16 @@
             updateModeLabel();
         });
 
-        const keyBtn = document.createElement('button');
-        keyBtn.type = 'button';
-        keyBtn.className = 'ngh-icd-key-btn';
-        keyBtn.textContent = 'Key';
-        keyBtn.title = 'Override Gemini API key locally (optional)';
-        keyBtn.addEventListener('click', (e) => {
+        const googleBtn = document.createElement('button');
+        googleBtn.type = 'button';
+        googleBtn.className = 'ngh-icd-google-btn';
+        googleBtn.textContent = 'Google';
+        googleBtn.title = 'Open Google search for "<term> icd-10-am"';
+        googleBtn.addEventListener('click', (e) => {
             e.preventDefault();
             e.stopPropagation();
-            const updated = promptForApiKey();
-            if (updated) {
-                showMessage('Local API key saved. You can search now.', false);
-            }
+            const q = helperInput.value.trim() || targetInput.value.trim();
+            if (q) openGoogleSearch(q);
         });
 
         const brandBadge = document.createElement('span');
@@ -657,7 +559,7 @@
         brandBadge.textContent = 'by Tech Abdullah';
 
         rightControls.appendChild(modeBtn);
-        rightControls.appendChild(keyBtn);
+        rightControls.appendChild(googleBtn);
         rightControls.appendChild(brandBadge);
 
         const dropdown = document.createElement('div');
@@ -679,25 +581,21 @@
             dropdown.classList.add('open');
         }
 
-        function showMessage(text, isError) {
-            dropdown.innerHTML = '';
-            const status = document.createElement('div');
-            status.className = isError ? 'ngh-icd-status error' : 'ngh-icd-status';
-            status.textContent = text;
-            dropdown.appendChild(status);
-            openDropdown();
-        }
-
         function renderResults(results, queryText) {
             dropdown.innerHTML = '';
+
             if (results.length === 0) {
-                showMessage(`No ICD-10-AM match found for "${queryText}".`, false);
+                const status = document.createElement('div');
+                status.className = 'ngh-icd-status';
+                status.textContent = `No local match for "${queryText}". Click "Google" button for exact ICD-10-AM.`;
+                dropdown.appendChild(status);
+                openDropdown();
                 return;
             }
 
             const hint = document.createElement('div');
             hint.className = 'ngh-icd-hint';
-            hint.textContent = `ICD-10-AM suggestions for "${queryText}"`;
+            hint.textContent = `Instant ICD-10-AM matches for "${queryText}"`;
             dropdown.appendChild(hint);
 
             results.forEach((item) => {
@@ -740,34 +638,6 @@
             openDropdown();
         }
 
-        function runSearch(rawVal) {
-            if (rawVal.length < 2) {
-                hideDropdown();
-                return;
-            }
-
-            const apiKey = getApiKey();
-            if (!apiKey) {
-                showMessage('Click "Key" button to save your Gemini API key.', true);
-                return;
-            }
-
-            const reqId = ++requestCounter;
-            showMessage('Searching ICD-10-AM...', false);
-
-            resolveAvailableModels(apiKey, (modelList) => {
-                if (reqId !== requestCounter) return;
-                queryGeminiModel(modelList, 0, rawVal, apiKey, reqId, (err, results) => {
-                    if (reqId !== requestCounter) return;
-                    if (err) {
-                        showMessage(`API error: ${err.message}`, true);
-                        return;
-                    }
-                    renderResults(results, rawVal);
-                });
-            });
-        }
-
         helperInput.addEventListener('input', () => {
             const val = helperInput.value.trim();
             if (val) {
@@ -776,15 +646,13 @@
                 clearBtn.classList.remove('visible');
             }
 
-            if (debounceTimer) clearTimeout(debounceTimer);
             if (val.length < 2) {
                 hideDropdown();
                 return;
             }
 
-            debounceTimer = setTimeout(() => {
-                runSearch(val);
-            }, 500);
+            const results = searchLocalIcd(val);
+            renderResults(results, val);
         });
 
         helperInput.addEventListener('keydown', (e) => {
@@ -792,8 +660,15 @@
                 hideDropdown();
             } else if (e.key === 'Enter') {
                 e.preventDefault();
-                if (debounceTimer) clearTimeout(debounceTimer);
-                runSearch(helperInput.value.trim());
+                const val = helperInput.value.trim();
+                const results = searchLocalIcd(val);
+                if (results.length > 0) {
+                    const top = results[0];
+                    setNativeInputValue(targetInput, currentInsertMode === 'code' ? top.code : top.name);
+                    hideDropdown();
+                } else if (val) {
+                    openGoogleSearch(val);
+                }
             }
         });
 
