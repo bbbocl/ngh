@@ -4,7 +4,7 @@
 (function () {
     'use strict';
 
-    const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+    const FALLBACK_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
     const KEY_PARTS = [
         'AQ.Ab8R',
         'N6KRBpS',
@@ -24,6 +24,7 @@
     let debounceTimer = null;
     let requestCounter = 0;
     let currentInsertMode = 'name';
+    let cachedModels = null;
 
     try {
         if (typeof GM_getValue === 'function') {
@@ -53,6 +54,7 @@
 
     function saveLocalApiKey(key) {
         const cleaned = String(key || '').trim();
+        cachedModels = null;
         try {
             if (typeof GM_setValue === 'function') {
                 GM_setValue(API_KEY_STORAGE_KEY, cleaned);
@@ -288,6 +290,7 @@
                 font-size: 11.5px !important;
                 text-align: center !important;
                 line-height: 1.4 !important;
+                word-break: break-word !important;
             }
 
             #${WRAPPER_ID} .ngh-icd-status.error {
@@ -452,14 +455,75 @@
             .slice(0, 6);
     }
 
-    function queryGeminiModel(modelIndex, rawQuery, apiKey, reqId, callback) {
-        if (modelIndex >= GEMINI_MODELS.length) {
-            callback(new Error('All models failed'), []);
+    function extractApiError(res) {
+        let msg = `HTTP ${res.status}`;
+        try {
+            const errObj = JSON.parse(res.responseText);
+            if (errObj && errObj.error && errObj.error.message) {
+                msg = `${res.status}: ${errObj.error.message}`;
+            }
+        } catch (e) {
+            if (res.responseText) {
+                msg = `${res.status}: ${String(res.responseText).slice(0, 120)}`;
+            }
+        }
+        return msg;
+    }
+
+    // Automatically discover models enabled for this API key
+    function resolveAvailableModels(apiKey, callback) {
+        if (Array.isArray(cachedModels) && cachedModels.length > 0) {
+            callback(cachedModels);
             return;
         }
 
-        const model = GEMINI_MODELS[modelIndex];
-        const url = `[https://generativelanguage.googleapis.com/v1beta/models/$](https://generativelanguage.googleapis.com/v1beta/models/$){model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const listUrl = `[https://generativelanguage.googleapis.com/v1beta/models?key=$](https://generativelanguage.googleapis.com/v1beta/models?key=$){encodeURIComponent(apiKey)}`;
+        GM_xmlhttpRequest({
+            method: 'GET',
+            url: listUrl,
+            timeout: 10000,
+            onload: function (res) {
+                if (res.status < 200 || res.status >= 300) {
+                    callback(FALLBACK_MODELS);
+                    return;
+                }
+                try {
+                    const data = JSON.parse(res.responseText);
+                    const models = Array.isArray(data && data.models) ? data.models : [];
+                    const supported = models
+                        .filter((m) =>
+                            m &&
+                            typeof m.name === 'string' &&
+                            Array.isArray(m.supportedGenerationMethods) &&
+                            m.supportedGenerationMethods.includes('generateContent')
+                        )
+                        .map((m) => m.name.replace(/^models\//, ''));
+
+                    const flashModels = supported.filter((n) => n.toLowerCase().includes('flash') && !n.toLowerCase().includes('image') && !n.toLowerCase().includes('audio'));
+                    const chosen = [...new Set([...flashModels, ...supported, ...FALLBACK_MODELS])];
+                    cachedModels = chosen.length > 0 ? chosen : FALLBACK_MODELS;
+                    callback(cachedModels);
+                } catch (e) {
+                    callback(FALLBACK_MODELS);
+                }
+            },
+            onerror: function () {
+                callback(FALLBACK_MODELS);
+            },
+            ontimeout: function () {
+                callback(FALLBACK_MODELS);
+            }
+        });
+    }
+
+    function queryGeminiModel(modelList, modelIndex, rawQuery, apiKey, reqId, callback) {
+        if (modelIndex >= modelList.length) {
+            callback(new Error('No available Gemini model responded (404).'), []);
+            return;
+        }
+
+        const model = modelList[modelIndex];
+        const url = `[https://generativelanguage.googleapis.com/v1beta/models/$](https://generativelanguage.googleapis.com/v1beta/models/$){encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
         const promptText = [
             'You are a medical coding assistant specializing in ICD-10-AM (Australian Modification).',
             'Given a user search term (which may contain typos or common ER abbreviations), return the closest matching ICD-10-AM diagnosis codes.',
@@ -487,22 +551,13 @@
             onload: function (res) {
                 if (reqId !== requestCounter) return;
 
-                if (res.status === 404 && modelIndex + 1 < GEMINI_MODELS.length) {
-                    queryGeminiModel(modelIndex + 1, rawQuery, apiKey, reqId, callback);
+                if (res.status === 404 && modelIndex + 1 < modelList.length) {
+                    queryGeminiModel(modelList, modelIndex + 1, rawQuery, apiKey, reqId, callback);
                     return;
                 }
 
                 if (res.status < 200 || res.status >= 300) {
-                    let msg = `HTTP ${res.status}`;
-                    try {
-                        const errObj = JSON.parse(res.responseText);
-                        if (errObj && errObj.error && errObj.error.message) {
-                            msg = `${res.status}: ${errObj.error.message.slice(0, 90)}`;
-                        }
-                    } catch (e) {
-                        // Keep HTTP status message
-                    }
-                    callback(new Error(msg), []);
+                    callback(new Error(extractApiError(res)), []);
                     return;
                 }
 
@@ -700,13 +755,16 @@
             const reqId = ++requestCounter;
             showMessage('Searching ICD-10-AM...', false);
 
-            queryGeminiModel(0, rawVal, apiKey, reqId, (err, results) => {
+            resolveAvailableModels(apiKey, (modelList) => {
                 if (reqId !== requestCounter) return;
-                if (err) {
-                    showMessage(`API error: ${err.message}`, true);
-                    return;
-                }
-                renderResults(results, rawVal);
+                queryGeminiModel(modelList, 0, rawVal, apiKey, reqId, (err, results) => {
+                    if (reqId !== requestCounter) return;
+                    if (err) {
+                        showMessage(`API error: ${err.message}`, true);
+                        return;
+                    }
+                    renderResults(results, rawVal);
+                });
             });
         }
 
