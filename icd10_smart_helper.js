@@ -4,61 +4,18 @@
 (function () {
     'use strict';
 
+    const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+    const KEY_CONFIG_URL = 'https://raw.githubusercontent.com/bbbocl/ngh/main/gemini_config.json';
     const WRAPPER_ID = 'ngh-icd10-helper-wrapper';
     const STYLE_ID = 'ngh-icd10-helper-style';
     const TARGET_SELECTOR = '#diagnosis-name';
-    const HOSPITAL_API_PATH = '/csi-api/csi-java-ehr-template/ehr/opd/medicalDictionary/filter-disease-grid-data';
     const MODE_STORAGE_KEY = 'ngh_icd10_insert_mode';
+    const API_KEY_STORAGE_KEY = 'ngh_icd10_gemini_api_key';
 
-    const ABBREVIATIONS = {
-        uti: 'urinary tract infection',
-        uri: 'upper respiratory infection',
-        urti: 'upper respiratory infection',
-        lrti: 'lower respiratory infection',
-        age: 'acute gastroenteritis',
-        htn: 'essential hypertension',
-        dm: 'diabetes mellitus',
-        dm2: 'type 2 diabetes mellitus',
-        dm1: 'type 1 diabetes mellitus',
-        sob: 'shortness of breath',
-        cp: 'chest pain',
-        acs: 'acute coronary syndrome',
-        mi: 'myocardial infarction',
-        cad: 'coronary artery disease',
-        chf: 'heart failure',
-        hf: 'heart failure',
-        afib: 'atrial fibrillation',
-        copd: 'chronic obstructive pulmonary disease',
-        aki: 'acute kidney injury',
-        ckd: 'chronic kidney disease',
-        dvt: 'deep vein thrombosis',
-        pe: 'pulmonary embolism',
-        tia: 'transient ischemic attack',
-        cva: 'cerebral infarction',
-        gerd: 'gastroesophageal reflux',
-        pud: 'peptic ulcer disease',
-        dka: 'diabetic ketoacidosis',
-        bph: 'benign prostatic hyperplasia',
-        pid: 'pelvic inflammatory disease',
-        om: 'otitis media',
-        aom: 'acute otitis media',
-        fx: 'fracture',
-        lacer: 'laceration',
-        ap: 'abdominal pain',
-        nv: 'nausea vomiting',
-        ha: 'headache',
-        lba: 'low back pain',
-        lbp: 'low back pain',
-        rta: 'traffic accident',
-        mva: 'motor vehicle accident',
-        sz: 'seizure',
-        loc: 'syncope'
-    };
-
-    const capturedHeaders = {};
     let debounceTimer = null;
     let requestCounter = 0;
     let currentInsertMode = 'name';
+    let cachedRemoteKey = '';
 
     try {
         if (typeof GM_getValue === 'function') {
@@ -71,6 +28,93 @@
         currentInsertMode = 'name';
     }
 
+    function getLocalApiKey() {
+        try {
+            if (typeof GM_getValue === 'function') {
+                return String(GM_getValue(API_KEY_STORAGE_KEY, '') || '').trim();
+            }
+        } catch (e) {
+            // Fallback to localStorage
+        }
+        try {
+            return String(window.localStorage.getItem(API_KEY_STORAGE_KEY) || '').trim();
+        } catch (e) {
+            return '';
+        }
+    }
+
+    function saveLocalApiKey(key) {
+        const cleaned = String(key || '').trim();
+        cachedRemoteKey = cleaned;
+        try {
+            if (typeof GM_setValue === 'function') {
+                GM_setValue(API_KEY_STORAGE_KEY, cleaned);
+                return;
+            }
+        } catch (e) {
+            // Fallback to localStorage
+        }
+        try {
+            window.localStorage.setItem(API_KEY_STORAGE_KEY, cleaned);
+        } catch (e) {
+            // Ignore storage errors
+        }
+    }
+
+    function resolveApiKey(callback) {
+        const localKey = getLocalApiKey();
+        if (localKey) {
+            callback(null, localKey);
+            return;
+        }
+        if (cachedRemoteKey) {
+            callback(null, cachedRemoteKey);
+            return;
+        }
+
+        const urlWithBust = `${KEY_CONFIG_URL}?t=${Date.now()}`;
+        GM_xmlhttpRequest({
+            method: 'GET',
+            url: urlWithBust,
+            timeout: 8000,
+            onload: function (res) {
+                if (res.status < 200 || res.status >= 300) {
+                    callback(new Error(`Config HTTP ${res.status}`), '');
+                    return;
+                }
+                try {
+                    const data = JSON.parse(res.responseText);
+                    const key = Array.isArray(data && data.parts) ? data.parts.join('').trim() : '';
+                    if (!key) {
+                        callback(new Error('API key parts missing in gemini_config.json'), '');
+                        return;
+                    }
+                    cachedRemoteKey = key;
+                    callback(null, key);
+                } catch (err) {
+                    callback(new Error('Invalid gemini_config.json format'), '');
+                }
+            },
+            onerror: function () {
+                callback(new Error('Failed to load gemini_config.json from GitHub'), '');
+            },
+            ontimeout: function () {
+                callback(new Error('Config request timed out'), '');
+            }
+        });
+    }
+
+    function promptForApiKey() {
+        const current = getLocalApiKey();
+        const entered = window.prompt(
+            'Enter your Gemini API Key (overrides GitHub config locally):',
+            current ? current : ''
+        );
+        if (entered === null) return false;
+        saveLocalApiKey(entered.trim());
+        return Boolean(entered.trim());
+    }
+
     function saveInsertMode(mode) {
         currentInsertMode = mode;
         try {
@@ -79,60 +123,6 @@
             }
         } catch (e) {
             // Ignore storage errors
-        }
-    }
-
-    function installHeaderCapture() {
-        const HEADER_KEYS = ['authorization', 'x-group', 'x-hospital', 'x-location', 'x-user', 'x-module'];
-
-        function storeHeader(key, value) {
-            if (!key || !value) return;
-            const lower = String(key).toLowerCase();
-            if (HEADER_KEYS.includes(lower)) {
-                capturedHeaders[lower] = String(value);
-            }
-        }
-
-        try {
-            const origSetRequestHeader = window.XMLHttpRequest.prototype.setRequestHeader;
-            if (origSetRequestHeader && !window.XMLHttpRequest.prototype.__nghHeaderHooked) {
-                window.XMLHttpRequest.prototype.__nghHeaderHooked = true;
-                window.XMLHttpRequest.prototype.setRequestHeader = function (name, value) {
-                    storeHeader(name, value);
-                    return origSetRequestHeader.apply(this, arguments);
-                };
-            }
-        } catch (e) {
-            // Ignore hook errors
-        }
-
-        try {
-            const origFetch = window.fetch;
-            if (typeof origFetch === 'function' && !origFetch.__nghHeaderHooked) {
-                const wrappedFetch = function (input, init) {
-                    try {
-                        const headers = init && init.headers;
-                        if (headers) {
-                            if (typeof headers.forEach === 'function') {
-                                headers.forEach((v, k) => storeHeader(k, v));
-                            } else if (Array.isArray(headers)) {
-                                headers.forEach((pair) => {
-                                    if (pair && pair.length >= 2) storeHeader(pair[0], pair[1]);
-                                });
-                            } else if (typeof headers === 'object') {
-                                Object.keys(headers).forEach((k) => storeHeader(k, headers[k]));
-                            }
-                        }
-                    } catch (err) {
-                        // Ignore parsing errors
-                    }
-                    return origFetch.apply(this, arguments);
-                };
-                wrappedFetch.__nghHeaderHooked = true;
-                window.fetch = wrappedFetch;
-            }
-        } catch (e) {
-            // Ignore hook errors
         }
     }
 
@@ -152,7 +142,7 @@
                 justify-content: space-between !important;
                 gap: 6px !important;
                 width: 50% !important;
-                min-width: 340px !important;
+                min-width: 360px !important;
                 max-width: 100% !important;
                 box-sizing: border-box !important;
                 margin: 4px 0 6px 0 !important;
@@ -251,7 +241,8 @@
                 padding: 0 !important;
             }
 
-            #${WRAPPER_ID} .ngh-icd-mode-btn {
+            #${WRAPPER_ID} .ngh-icd-mode-btn,
+            #${WRAPPER_ID} .ngh-icd-key-btn {
                 position: static !important;
                 flex: 0 0 auto !important;
                 display: inline-flex !important;
@@ -275,7 +266,8 @@
                 box-shadow: none !important;
             }
 
-            #${WRAPPER_ID} .ngh-icd-mode-btn:hover {
+            #${WRAPPER_ID} .ngh-icd-mode-btn:hover,
+            #${WRAPPER_ID} .ngh-icd-key-btn:hover {
                 background: rgba(255, 255, 255, 0.3) !important;
             }
 
@@ -305,7 +297,7 @@
                 top: calc(100% + 4px) !important;
                 left: 0 !important;
                 width: 100% !important;
-                min-width: 340px !important;
+                min-width: 360px !important;
                 max-height: 280px !important;
                 overflow-y: auto !important;
                 background: #ffffff !important;
@@ -394,14 +386,14 @@
                 width: auto !important;
                 height: auto !important;
                 margin: 0 !important;
-                padding: 2px 7px !important;
-                border: 1px solid #b8d8c7 !important;
+                padding: 3px 8px !important;
+                border: 1px solid #0d7a4f !important;
                 border-radius: 4px !important;
                 background: #f4fbf7 !important;
                 color: #0d7a4f !important;
                 font-size: 10px !important;
-                font-weight: 600 !important;
-                line-height: 1.3 !important;
+                font-weight: 700 !important;
+                line-height: 1.2 !important;
                 cursor: pointer !important;
                 white-space: nowrap !important;
             }
@@ -409,7 +401,6 @@
             #${WRAPPER_ID} .ngh-icd-copy:hover {
                 background: #0d7a4f !important;
                 color: #ffffff !important;
-                border-color: #0d7a4f !important;
             }
         `;
         document.head.appendChild(style);
@@ -419,7 +410,7 @@
         const done = () => {
             if (!btnEl) return;
             const prev = btnEl.textContent;
-            btnEl.textContent = 'Copied';
+            btnEl.textContent = 'Copied!';
             setTimeout(() => {
                 btnEl.textContent = prev;
             }, 900);
@@ -467,173 +458,110 @@
         inputEl.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
     }
 
-    function expandAbbreviation(raw) {
-        const cleaned = raw.trim().toLowerCase();
-        if (ABBREVIATIONS[cleaned]) {
-            return { term: ABBREVIATIONS[cleaned], expandedFrom: raw.trim().toUpperCase() };
-        }
-        return { term: raw.trim(), expandedFrom: null };
+    function parseGeminiJson(rawText) {
+        if (!rawText) return [];
+        const cleaned = rawText
+            .replace(/^```json\s*/i, '')
+            .replace(/^```\s*/i, '')
+            .replace(/\s*```$/i, '')
+            .trim();
+
+        const startIdx = cleaned.indexOf('[');
+        const endIdx = cleaned.lastIndexOf(']');
+        const jsonSlice = (startIdx !== -1 && endIdx !== -1) ? cleaned.slice(startIdx, endIdx + 1) : cleaned;
+
+        const parsed = JSON.parse(jsonSlice);
+        if (!Array.isArray(parsed)) return [];
+
+        return parsed
+            .map((item) => ({
+                code: String(item && item.code ? item.code : '').trim().toUpperCase(),
+                name: String(item && item.name ? item.name : '').trim()
+            }))
+            .filter((r) => r.code && r.name)
+            .slice(0, 6);
     }
 
-    function buildFuzzyVariants(term) {
-        const variants = [];
-        const t = term.trim().toLowerCase();
-        if (t.length < 3) return variants;
-
-        const deduped = t.replace(/(.)\1+/g, '$1');
-        if (deduped !== t && deduped.length >= 3) variants.push(deduped);
-
-        if (t.length >= 4) variants.push(t.slice(0, t.length - 1));
-        if (t.length >= 5) variants.push(t.slice(0, t.length - 2));
-        if (t.length >= 6) variants.push(t.slice(0, 4));
-
-        return [...new Set(variants)];
-    }
-
-    function extractHospitalResults(payload) {
-        const found = [];
-        const seen = new Set();
-        const exactCodeRegex = /^([A-Z]\d{2}(?:\.\d{1,4})?)$/i;
-        const combinedRegex = /^([A-Z]\d{2}(?:\.\d{1,4})?)\s*[-:]?\s+(.+)$/i;
-
-        function addItem(code, name) {
-            const c = String(code || '').trim().toUpperCase();
-            const n = String(name || '').trim();
-            if (!c || !n || !exactCodeRegex.test(c)) return;
-            const key = `${c}|${n.toLowerCase()}`;
-            if (!seen.has(key)) {
-                seen.add(key);
-                found.push({ code: c, name: n });
-            }
+    function queryGeminiModel(modelIndex, rawQuery, apiKey, reqId, callback) {
+        if (modelIndex >= GEMINI_MODELS.length) {
+            callback(new Error('All models failed'), []);
+            return;
         }
 
-        function walk(node) {
-            if (!node) return;
-            if (typeof node === 'string') {
-                const match = node.trim().match(combinedRegex);
-                if (match) addItem(match[1], match[2]);
-                return;
+        const model = GEMINI_MODELS[modelIndex];
+        const url = `[https://generativelanguage.googleapis.com/v1beta/models/$](https://generativelanguage.googleapis.com/v1beta/models/$){model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const promptText = [
+            'You are a medical coding assistant specializing in ICD-10-AM (Australian Modification).',
+            'Given a user search term (which may contain typos or common ER abbreviations), return the closest matching ICD-10-AM diagnosis codes.',
+            'Output ONLY a valid JSON array of up to 5 objects, with no extra text or markdown.',
+            'Each object must have exactly these two keys: "code" (ICD-10-AM code) and "name" (corrected standard diagnosis name).',
+            `Search term: ${rawQuery}`
+        ].join('\n');
+
+        const payload = {
+            contents: [{ parts: [{ text: promptText }] }],
+            generationConfig: {
+                temperature: 0.1,
+                maxOutputTokens: 400
             }
-            if (Array.isArray(node)) {
-                node.forEach(walk);
-                return;
-            }
-            if (typeof node !== 'object') return;
+        };
 
-            let codeCandidate = '';
-            let nameCandidate = '';
-
-            const keys = Object.keys(node);
-            for (const k of keys) {
-                const v = node[k];
-                if (typeof v !== 'string') continue;
-                const trimmed = v.trim();
-                const lowerK = k.toLowerCase();
-
-                if (!codeCandidate && exactCodeRegex.test(trimmed)) {
-                    codeCandidate = trimmed;
-                } else if (combinedRegex.test(trimmed)) {
-                    const m = trimmed.match(combinedRegex);
-                    addItem(m[1], m[2]);
-                } else if (
-                    !nameCandidate &&
-                    trimmed.length >= 2 &&
-                    !trimmed.startsWith('http') &&
-                    (lowerK.includes('name') || lowerK.includes('desc') || lowerK.includes('title') || lowerK.includes('label') || lowerK.includes('text'))
-                ) {
-                    nameCandidate = trimmed;
-                }
-            }
-
-            if (codeCandidate && nameCandidate) {
-                addItem(codeCandidate, nameCandidate);
-            }
-
-            for (const k of keys) {
-                const v = node[k];
-                if (v && typeof v === 'object') {
-                    walk(v);
-                }
-            }
-        }
-
-        walk(payload);
-
-        // Prioritize more specific codes (containing '.') first, then shorter names
-        found.sort((a, b) => {
-            const aSpec = a.code.includes('.') ? 1 : 0;
-            const bSpec = b.code.includes('.') ? 1 : 0;
-            if (aSpec !== bSpec) return bSpec - aSpec;
-            return a.name.length - b.name.length;
-        });
-
-        return found.slice(0, 25);
-    }
-
-    function queryHospitalApi(term, callback) {
-        const url = `${HOSPITAL_API_PATH}?diseaseName=${encodeURIComponent(term)}&lang=en&internationalization=true`;
-        const headers = Object.assign({ Accept: 'application/json, text/plain, */*' }, capturedHeaders);
-
-        fetch(url, {
-            method: 'GET',
-            credentials: 'include',
-            headers
-        })
-            .then((res) => {
-                if (!res.ok) {
-                    throw new Error(`HTTP ${res.status}`);
-                }
-                return res.text();
-            })
-            .then((text) => {
-                if (!text || !text.trim()) {
-                    callback(null, [], false);
-                    return;
-                }
-                const data = JSON.parse(text);
-                const results = extractHospitalResults(data);
-                callback(null, results, true);
-            })
-            .catch((err) => {
-                callback(err, [], false);
-            });
-    }
-
-    function searchWithFallback(rawQuery, reqId, onResults, onError) {
-        const { term, expandedFrom } = expandAbbreviation(rawQuery);
-
-        queryHospitalApi(term, (err, results, hadPayload) => {
-            if (reqId !== requestCounter) return;
-            if (err) {
-                onError(err);
-                return;
-            }
-            if (results.length > 0) {
-                const hint = expandedFrom
-                    ? `Hospital ICD-10-AM | Expanded "${expandedFrom}" to "${term}"`
-                    : 'Hospital ICD-10-AM matches';
-                onResults(results, hint, hadPayload);
-                return;
-            }
-
-            const variants = buildFuzzyVariants(term);
-            const tryNext = (idx) => {
+        GM_xmlhttpRequest({
+            method: 'POST',
+            url: url,
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            data: JSON.stringify(payload),
+            timeout: 12000,
+            onload: function (res) {
                 if (reqId !== requestCounter) return;
-                if (idx >= variants.length) {
-                    onResults([], null, hadPayload);
+
+                if (res.status === 404 && modelIndex + 1 < GEMINI_MODELS.length) {
+                    queryGeminiModel(modelIndex + 1, rawQuery, apiKey, reqId, callback);
                     return;
                 }
-                const alt = variants[idx];
-                queryHospitalApi(alt, (altErr, altResults, altHadPayload) => {
-                    if (reqId !== requestCounter) return;
-                    if (!altErr && altResults.length > 0) {
-                        onResults(altResults, `Closest Hospital ICD-10-AM matches for "${rawQuery.trim()}"`, altHadPayload);
-                    } else {
-                        tryNext(idx + 1);
+
+                if (res.status < 200 || res.status >= 300) {
+                    let msg = `HTTP ${res.status}`;
+                    try {
+                        const errObj = JSON.parse(res.responseText);
+                        if (errObj && errObj.error && errObj.error.message) {
+                            msg = `${res.status}: ${errObj.error.message.slice(0, 90)}`;
+                        }
+                    } catch (e) {
+                        // Keep HTTP status message
                     }
-                });
-            };
-            tryNext(0);
+                    callback(new Error(msg), []);
+                    return;
+                }
+
+                try {
+                    const data = JSON.parse(res.responseText);
+                    const text =
+                        data &&
+                        data.candidates &&
+                        data.candidates[0] &&
+                        data.candidates[0].content &&
+                        data.candidates[0].content.parts &&
+                        data.candidates[0].content.parts[0] &&
+                        data.candidates[0].content.parts[0].text
+                            ? data.candidates[0].content.parts[0].text
+                            : '';
+                    const results = parseGeminiJson(text);
+                    callback(null, results);
+                } catch (err) {
+                    callback(new Error('Failed to parse AI response'), []);
+                }
+            },
+            onerror: function () {
+                if (reqId !== requestCounter) return;
+                callback(new Error('Network error reaching Gemini API'), []);
+            },
+            ontimeout: function () {
+                if (reqId !== requestCounter) return;
+                callback(new Error('Request timed out'), []);
+            }
         });
     }
 
@@ -651,9 +579,9 @@
         const helperInput = document.createElement('input');
         helperInput.type = 'text';
         helperInput.className = 'ngh-icd-input';
-        helperInput.placeholder = 'ICD-10-AM search...';
+        helperInput.placeholder = 'AI ICD-10-AM search...';
         helperInput.setAttribute('autocomplete', 'off');
-        helperInput.title = 'Search hospital ICD-10-AM codes with typo tolerance and ER abbreviations';
+        helperInput.title = 'Type a diagnosis (typos or abbreviations allowed) and press Enter or pause briefly';
 
         const clearBtn = document.createElement('button');
         clearBtn.type = 'button';
@@ -673,8 +601,8 @@
         const updateModeLabel = () => {
             modeBtn.textContent = currentInsertMode === 'code' ? 'CODE' : 'NAME';
             modeBtn.title = currentInsertMode === 'code'
-                ? 'Click to switch: inserts ICD-10-AM code into #diagnosis-name'
-                : 'Click to switch: inserts diagnosis name into #diagnosis-name';
+                ? 'Click to switch: clicking a result inserts the code'
+                : 'Click to switch: clicking a result inserts the diagnosis name';
         };
         updateModeLabel();
 
@@ -685,11 +613,26 @@
             updateModeLabel();
         });
 
+        const keyBtn = document.createElement('button');
+        keyBtn.type = 'button';
+        keyBtn.className = 'ngh-icd-key-btn';
+        keyBtn.textContent = 'Key';
+        keyBtn.title = 'Override Gemini API key locally (optional)';
+        keyBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const updated = promptForApiKey();
+            if (updated) {
+                showMessage('Local API key saved. You can search now.', false);
+            }
+        });
+
         const brandBadge = document.createElement('span');
         brandBadge.className = 'ngh-icd-brand';
         brandBadge.textContent = 'by Tech Abdullah';
 
         rightControls.appendChild(modeBtn);
+        rightControls.appendChild(keyBtn);
         rightControls.appendChild(brandBadge);
 
         const dropdown = document.createElement('div');
@@ -699,7 +642,6 @@
         wrapper.appendChild(rightControls);
         wrapper.appendChild(dropdown);
 
-        // Place wrapper directly ABOVE #diagnosis-name
         if (targetInput.parentNode) {
             targetInput.parentNode.insertBefore(wrapper, targetInput);
         }
@@ -721,22 +663,17 @@
             openDropdown();
         }
 
-        function renderResults(results, hintText, hadPayload) {
+        function renderResults(results, queryText) {
             dropdown.innerHTML = '';
             if (results.length === 0) {
-                const msg = hadPayload
-                    ? 'Hospital API responded, but no ICD-10-AM entries matched this format.'
-                    : 'No matching ICD-10-AM codes found in hospital dictionary.';
-                showMessage(msg, false);
+                showMessage(`No ICD-10-AM match found for "${queryText}".`, false);
                 return;
             }
 
-            if (hintText) {
-                const hint = document.createElement('div');
-                hint.className = 'ngh-icd-hint';
-                hint.textContent = hintText;
-                dropdown.appendChild(hint);
-            }
+            const hint = document.createElement('div');
+            hint.className = 'ngh-icd-hint';
+            hint.textContent = `ICD-10-AM suggestions for "${queryText}"`;
+            dropdown.appendChild(hint);
 
             results.forEach((item) => {
                 const row = document.createElement('div');
@@ -754,8 +691,8 @@
                 const copyBtn = document.createElement('button');
                 copyBtn.type = 'button';
                 copyBtn.className = 'ngh-icd-copy';
-                copyBtn.textContent = 'Copy';
-                copyBtn.title = `Copy code ${item.code}`;
+                copyBtn.textContent = 'Copy Code';
+                copyBtn.title = `Copy only code ${item.code}`;
                 copyBtn.addEventListener('click', (e) => {
                     e.stopPropagation();
                     copyText(item.code, copyBtn);
@@ -778,6 +715,33 @@
             openDropdown();
         }
 
+        function runSearch(rawVal) {
+            if (rawVal.length < 2) {
+                hideDropdown();
+                return;
+            }
+
+            const reqId = ++requestCounter;
+            showMessage('Searching ICD-10-AM...', false);
+
+            resolveApiKey((keyErr, apiKey) => {
+                if (reqId !== requestCounter) return;
+                if (keyErr || !apiKey) {
+                    showMessage(`Key error: ${keyErr ? keyErr.message : 'Missing key'}.`, true);
+                    return;
+                }
+
+                queryGeminiModel(0, rawVal, apiKey, reqId, (err, results) => {
+                    if (reqId !== requestCounter) return;
+                    if (err) {
+                        showMessage(`API error: ${err.message}`, true);
+                        return;
+                    }
+                    renderResults(results, rawVal);
+                });
+            });
+        }
+
         helperInput.addEventListener('input', () => {
             const val = helperInput.value.trim();
             if (val) {
@@ -792,22 +756,18 @@
                 return;
             }
 
-            const reqId = ++requestCounter;
-            showMessage('Searching hospital ICD-10-AM...', false);
-
             debounceTimer = setTimeout(() => {
-                searchWithFallback(
-                    val,
-                    reqId,
-                    (results, hintText, hadPayload) => renderResults(results, hintText, hadPayload),
-                    (err) => showMessage(`Hospital API error (${err && err.message ? err.message : 'blocked'}). Type 2 chars in the box below first.`, true)
-                );
-            }, 260);
+                runSearch(val);
+            }, 600);
         });
 
         helperInput.addEventListener('keydown', (e) => {
             if (e.key === 'Escape') {
                 hideDropdown();
+            } else if (e.key === 'Enter') {
+                e.preventDefault();
+                if (debounceTimer) clearTimeout(debounceTimer);
+                runSearch(helperInput.value.trim());
             }
         });
 
@@ -832,7 +792,6 @@
         }
     }
 
-    installHeaderCapture();
     scanForInput();
 
     const observer = new MutationObserver(() => {
