@@ -5,7 +5,16 @@
     'use strict';
 
     const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'];
-    const KEY_CONFIG_URL = 'https://raw.githubusercontent.com/bbbocl/ngh/main/gemini_config.json';
+    const KEY_PARTS = [
+        'AQ.Ab8R',
+        'N6KRBpS',
+        'IfsjshO',
+        'R9J6WTa',
+        'cyTasOk',
+        'oHhTfHq',
+        'r-hDOs_',
+        'ATgQ'
+    ];
     const WRAPPER_ID = 'ngh-icd10-helper-wrapper';
     const STYLE_ID = 'ngh-icd10-helper-style';
     const TARGET_SELECTOR = '#diagnosis-name';
@@ -15,7 +24,6 @@
     let debounceTimer = null;
     let requestCounter = 0;
     let currentInsertMode = 'name';
-    let cachedRemoteKey = '';
 
     try {
         if (typeof GM_getValue === 'function') {
@@ -45,7 +53,6 @@
 
     function saveLocalApiKey(key) {
         const cleaned = String(key || '').trim();
-        cachedRemoteKey = cleaned;
         try {
             if (typeof GM_setValue === 'function') {
                 GM_setValue(API_KEY_STORAGE_KEY, cleaned);
@@ -61,53 +68,16 @@
         }
     }
 
-    function resolveApiKey(callback) {
+    function getApiKey() {
         const localKey = getLocalApiKey();
-        if (localKey) {
-            callback(null, localKey);
-            return;
-        }
-        if (cachedRemoteKey) {
-            callback(null, cachedRemoteKey);
-            return;
-        }
-
-        const urlWithBust = `${KEY_CONFIG_URL}?t=${Date.now()}`;
-        GM_xmlhttpRequest({
-            method: 'GET',
-            url: urlWithBust,
-            timeout: 8000,
-            onload: function (res) {
-                if (res.status < 200 || res.status >= 300) {
-                    callback(new Error(`Config HTTP ${res.status}`), '');
-                    return;
-                }
-                try {
-                    const data = JSON.parse(res.responseText);
-                    const key = Array.isArray(data && data.parts) ? data.parts.join('').trim() : '';
-                    if (!key) {
-                        callback(new Error('API key parts missing in gemini_config.json'), '');
-                        return;
-                    }
-                    cachedRemoteKey = key;
-                    callback(null, key);
-                } catch (err) {
-                    callback(new Error('Invalid gemini_config.json format'), '');
-                }
-            },
-            onerror: function () {
-                callback(new Error('Failed to load gemini_config.json from GitHub'), '');
-            },
-            ontimeout: function () {
-                callback(new Error('Config request timed out'), '');
-            }
-        });
+        if (localKey) return localKey;
+        return KEY_PARTS.join('').trim();
     }
 
     function promptForApiKey() {
         const current = getLocalApiKey();
         const entered = window.prompt(
-            'Enter your Gemini API Key (overrides GitHub config locally):',
+            'Enter your Gemini API Key (saved locally in this browser):',
             current ? current : ''
         );
         if (entered === null) return false;
@@ -721,24 +691,22 @@
                 return;
             }
 
+            const apiKey = getApiKey();
+            if (!apiKey) {
+                showMessage('Click "Key" button to save your Gemini API key.', true);
+                return;
+            }
+
             const reqId = ++requestCounter;
             showMessage('Searching ICD-10-AM...', false);
 
-            resolveApiKey((keyErr, apiKey) => {
+            queryGeminiModel(0, rawVal, apiKey, reqId, (err, results) => {
                 if (reqId !== requestCounter) return;
-                if (keyErr || !apiKey) {
-                    showMessage(`Key error: ${keyErr ? keyErr.message : 'Missing key'}.`, true);
+                if (err) {
+                    showMessage(`API error: ${err.message}`, true);
                     return;
                 }
-
-                queryGeminiModel(0, rawVal, apiKey, reqId, (err, results) => {
-                    if (reqId !== requestCounter) return;
-                    if (err) {
-                        showMessage(`API error: ${err.message}`, true);
-                        return;
-                    }
-                    renderResults(results, rawVal);
-                });
+                renderResults(results, rawVal);
             });
         }
 
@@ -758,7 +726,7 @@
 
             debounceTimer = setTimeout(() => {
                 runSearch(val);
-            }, 600);
+            }, 500);
         });
 
         helperInput.addEventListener('keydown', (e) => {
