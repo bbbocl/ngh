@@ -5,6 +5,7 @@
     'use strict';
 
     const WRAPPER_ID = 'ngh-icd10-helper-wrapper';
+    const TOGGLE_ID = 'ngh-icd10-toggle-btn';
     const STYLE_ID = 'ngh-icd10-helper-style';
     const TARGET_SELECTOR = '#diagnosis-name';
     const MODE_STORAGE_KEY = 'ngh_icd10_insert_mode';
@@ -122,90 +123,92 @@
         const style = document.createElement('style');
         style.id = STYLE_ID;
         style.textContent = `
+            #${TOGGLE_ID} {
+                display: inline-flex !important;
+                flex-direction: row !important;
+                align-items: center !important;
+                gap: 7px !important;
+                height: 30px !important;
+                min-height: 30px !important;
+                margin: 0 0 0 10px !important;
+                padding: 0 12px !important;
+                border-radius: 6px !important;
+                background: linear-gradient(135deg, #0d7a4f 0%, #149963 60%, #1ab374 100%) !important;
+                border: 1px solid #0a6340 !important;
+                box-shadow: 0 2px 6px rgba(13, 122, 79, 0.22) !important;
+                color: #ffffff !important;
+                font-family: "Segoe UI", Tahoma, Arial, sans-serif !important;
+                font-size: 12px !important;
+                font-weight: 700 !important;
+                line-height: 1 !important;
+                cursor: pointer !important;
+                vertical-align: middle !important;
+                white-space: nowrap !important;
+                text-transform: none !important;
+                direction: ltr !important;
+                z-index: 9999 !important;
+            }
+            #${TOGGLE_ID}:hover {
+                filter: brightness(1.06) !important;
+            }
+            #${TOGGLE_ID}.active {
+                background: linear-gradient(135deg, #09593a 0%, #0d7a4f 100%) !important;
+            }
+            #${TOGGLE_ID} .ngh-icd-brand-mini {
+                display: inline-flex !important;
+                align-items: center !important;
+                padding: 2px 6px !important;
+                border-radius: 999px !important;
+                background: rgba(0, 0, 0, 0.25) !important;
+                border: 1px solid rgba(255, 255, 255, 0.25) !important;
+                color: #ecfdf5 !important;
+                font-size: 9.5px !important;
+                font-weight: 700 !important;
+                line-height: 1.1 !important;
+            }
             #${WRAPPER_ID} {
                 position: relative !important;
-                display: block !important;
-                width: 50% !important;
-                min-width: 390px !important;
-                max-width: 100% !important;
+                display: none !important;
+                width: 100% !important;
+                max-width: 720px !important;
                 box-sizing: border-box !important;
-                margin: 4px 0 6px 0 !important;
+                margin: 8px 0 12px 0 !important;
                 padding: 0 !important;
                 font-family: "Segoe UI", Tahoma, Arial, sans-serif !important;
                 direction: ltr !important;
                 overflow: visible !important;
                 z-index: 9999 !important;
+                clear: both !important;
                 float: none !important;
+            }
+            #${WRAPPER_ID}.expanded {
+                display: block !important;
             }
             #${WRAPPER_ID} * {
                 box-sizing: border-box !important;
                 float: none !important;
                 font-family: "Segoe UI", Tahoma, Arial, sans-serif !important;
             }
-            #${WRAPPER_ID} .ngh-icd-toggle-btn {
-                display: flex !important;
-                flex-direction: row !important;
-                align-items: center !important;
-                justify-content: space-between !important;
-                width: 100% !important;
-                height: 30px !important;
-                min-height: 30px !important;
-                margin: 0 !important;
-                padding: 0 10px !important;
-                border-radius: 8px !important;
-                background: linear-gradient(135deg, #0d7a4f 0%, #149963 60%, #1ab374 100%) !important;
-                border: 1px solid #0a6340 !important;
-                box-shadow: 0 2px 6px rgba(13, 122, 79, 0.2) !important;
-                color: #ffffff !important;
-                font-size: 11.5px !important;
-                font-weight: 700 !important;
-                line-height: 1 !important;
-                cursor: pointer !important;
-                text-transform: none !important;
-                white-space: nowrap !important;
-            }
-            #${WRAPPER_ID} .ngh-icd-toggle-btn:hover {
-                filter: brightness(1.06) !important;
-            }
-            #${WRAPPER_ID}.expanded .ngh-icd-toggle-btn {
-                display: none !important;
-            }
-            #${WRAPPER_ID} .ngh-icd-toggle-title {
-                display: inline-flex !important;
-                align-items: center !important;
-                gap: 6px !important;
-                color: #ffffff !important;
-                font-size: 11.5px !important;
-                font-weight: 700 !important;
-            }
-            #${WRAPPER_ID} .ngh-icd-toggle-meta {
-                display: inline-flex !important;
-                align-items: center !important;
-                gap: 6px !important;
-            }
             #${WRAPPER_ID} .ngh-icd-bar {
-                display: none !important;
+                display: flex !important;
                 flex-direction: row !important;
                 flex-wrap: nowrap !important;
                 align-items: center !important;
                 justify-content: space-between !important;
                 gap: 6px !important;
                 width: 100% !important;
-                padding: 5px 7px !important;
+                padding: 6px 8px !important;
                 border-radius: 9px !important;
                 background: linear-gradient(135deg, #0d7a4f 0%, #149963 60%, #1ab374 100%) !important;
                 border: 1px solid #0a6340 !important;
-                box-shadow: 0 2px 8px rgba(13, 122, 79, 0.22) !important;
-            }
-            #${WRAPPER_ID}.expanded .ngh-icd-bar {
-                display: flex !important;
+                box-shadow: 0 3px 10px rgba(13, 122, 79, 0.22) !important;
             }
             #${WRAPPER_ID} .ngh-icd-search-box {
                 position: relative !important;
                 flex: 1 1 auto !important;
                 display: flex !important;
                 align-items: center !important;
-                min-width: 110px !important;
+                min-width: 140px !important;
                 margin: 0 !important;
                 padding: 0 !important;
                 background: transparent !important;
@@ -214,15 +217,15 @@
                 position: static !important;
                 display: block !important;
                 width: 100% !important;
-                height: 28px !important;
-                min-height: 28px !important;
+                height: 30px !important;
+                min-height: 30px !important;
                 margin: 0 !important;
-                padding: 2px 24px 2px 8px !important;
+                padding: 2px 26px 2px 9px !important;
                 border: 1px solid rgba(255, 255, 255, 0.55) !important;
                 border-radius: 6px !important;
                 background: #ffffff !important;
                 color: #163325 !important;
-                font-size: 12px !important;
+                font-size: 12.5px !important;
                 font-weight: 500 !important;
                 line-height: 20px !important;
                 outline: none !important;
@@ -234,12 +237,12 @@
             }
             #${WRAPPER_ID} .ngh-icd-clear {
                 position: absolute !important;
-                right: 5px !important;
+                right: 6px !important;
                 top: 50% !important;
                 transform: translateY(-50%) !important;
-                width: 16px !important;
-                height: 16px !important;
-                min-width: 16px !important;
+                width: 17px !important;
+                height: 17px !important;
+                min-width: 17px !important;
                 margin: 0 !important;
                 padding: 0 !important;
                 border: none !important;
@@ -247,7 +250,7 @@
                 background: #e2ebe6 !important;
                 color: #365748 !important;
                 font-size: 11px !important;
-                line-height: 16px !important;
+                line-height: 17px !important;
                 text-align: center !important;
                 cursor: pointer !important;
                 display: none !important;
@@ -275,15 +278,15 @@
                 align-items: center !important;
                 justify-content: center !important;
                 width: auto !important;
-                height: 24px !important;
-                min-height: 24px !important;
+                height: 26px !important;
+                min-height: 26px !important;
                 margin: 0 !important;
-                padding: 0 7px !important;
+                padding: 0 8px !important;
                 border: 1px solid rgba(255, 255, 255, 0.45) !important;
                 border-radius: 5px !important;
                 background: rgba(255, 255, 255, 0.18) !important;
                 color: #ffffff !important;
-                font-size: 10px !important;
+                font-size: 10.5px !important;
                 font-weight: 700 !important;
                 line-height: 1 !important;
                 cursor: pointer !important;
@@ -315,9 +318,9 @@
                 align-items: center !important;
                 justify-content: center !important;
                 width: auto !important;
-                height: 20px !important;
+                height: 22px !important;
                 margin: 0 !important;
-                padding: 0 7px !important;
+                padding: 0 8px !important;
                 border-radius: 999px !important;
                 background: rgba(0, 0, 0, 0.28) !important;
                 border: 1px solid rgba(255, 255, 255, 0.25) !important;
@@ -333,7 +336,6 @@
                 top: calc(100% + 4px) !important;
                 left: 0 !important;
                 width: 100% !important;
-                min-width: 390px !important;
                 max-height: 290px !important;
                 overflow-y: auto !important;
                 background: #ffffff !important;
@@ -552,36 +554,60 @@
         inputEl.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
     }
 
+    function findAiSuggestionButton() {
+        const candidates = document.querySelectorAll('button, a, span, div, label');
+        for (let i = 0; i < candidates.length; i++) {
+            const el = candidates[i];
+            if (el.id === TOGGLE_ID || el.id === WRAPPER_ID) continue;
+            const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
+            if (!txt || txt.length > 60) continue;
+            if (/try\s+our\s+ai[-\s]*power\s+suggestions/i.test(txt)) {
+                const clickable = el.closest('button, a') || el;
+                return clickable;
+            }
+        }
+        return null;
+    }
+
+    function findOuterFieldContainer(targetInput) {
+        let el = targetInput;
+        for (let i = 0; i < 4; i++) {
+            if (!el.parentElement) break;
+            const parent = el.parentElement;
+            const text = (parent.textContent || '').toLowerCase();
+            if (text.includes('diagnosis (icd') || parent.classList.contains('form-group') || parent.classList.contains('mat-form-field')) {
+                return parent;
+            }
+            el = parent;
+        }
+        return targetInput.parentElement || targetInput;
+    }
+
     function attachHelper(targetInput) {
-        if (!targetInput || document.getElementById(WRAPPER_ID)) return;
+        if (!targetInput || document.getElementById(WRAPPER_ID) || document.getElementById(TOGGLE_ID)) return;
 
         injectStyles();
 
+        // Compact toggle button placed next to "Try Our AI-Power Suggestions"
+        const toggleBtn = document.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.id = TOGGLE_ID;
+        toggleBtn.title = 'Open Smart ICD-10-AM Helper';
+
+        const toggleText = document.createElement('span');
+        toggleText.textContent = '+ Smart ICD-10-AM Helper';
+
+        const toggleBrand = document.createElement('span');
+        toggleBrand.className = 'ngh-icd-brand-mini';
+        toggleBrand.textContent = 'by Tech Abdullah';
+
+        toggleBtn.appendChild(toggleText);
+        toggleBtn.appendChild(toggleBrand);
+
+        // Expandable search bar container rendered cleanly in normal document flow
         const wrapper = document.createElement('div');
         wrapper.id = WRAPPER_ID;
 
-        // Collapsed wide button shown above the diagnosis input by default
-        const toggleBtn = document.createElement('button');
-        toggleBtn.type = 'button';
-        toggleBtn.className = 'ngh-icd-toggle-btn';
-        toggleBtn.title = 'Click to open Smart ICD-10-AM search bar';
-
-        const toggleTitle = document.createElement('span');
-        toggleTitle.className = 'ngh-icd-toggle-title';
-        toggleTitle.textContent = '+ Smart ICD-10-AM Helper (Click to Search)';
-
-        const toggleMeta = document.createElement('span');
-        toggleMeta.className = 'ngh-icd-toggle-meta';
-
-        const toggleBrand = document.createElement('span');
-        toggleBrand.className = 'ngh-icd-brand';
-        toggleBrand.textContent = 'by Tech Abdullah';
-
-        toggleMeta.appendChild(toggleBrand);
-        toggleBtn.appendChild(toggleTitle);
-        toggleBtn.appendChild(toggleMeta);
-
-        // Expanded search bar container
         const bar = document.createElement('div');
         bar.className = 'ngh-icd-bar';
 
@@ -644,7 +670,7 @@
         collapseBtn.type = 'button';
         collapseBtn.className = 'ngh-icd-collapse-btn';
         collapseBtn.textContent = 'Hide';
-        collapseBtn.title = 'Collapse helper back to button';
+        collapseBtn.title = 'Collapse helper search bar';
 
         rightControls.appendChild(modeBtn);
         rightControls.appendChild(googleBtn);
@@ -657,12 +683,26 @@
         bar.appendChild(searchBox);
         bar.appendChild(rightControls);
 
-        wrapper.appendChild(toggleBtn);
         wrapper.appendChild(bar);
         wrapper.appendChild(dropdown);
 
-        if (targetInput.parentNode) {
-            targetInput.parentNode.insertBefore(wrapper, targetInput);
+        // Place next to "Try Our AI-Power Suggestions" button if present; otherwise above the outer diagnosis field container
+        const aiBtn = findAiSuggestionButton();
+        if (aiBtn && aiBtn.parentNode) {
+            const aiRow = aiBtn.parentNode;
+            aiRow.insertBefore(toggleBtn, aiBtn.nextSibling);
+            if (aiRow.parentNode) {
+                aiRow.parentNode.insertBefore(wrapper, aiRow.nextSibling);
+            } else {
+                aiRow.appendChild(wrapper);
+            }
+        } else {
+            const outerContainer = findOuterFieldContainer(targetInput);
+            toggleBtn.style.margin = '0 0 8px 0';
+            if (outerContainer && outerContainer.parentNode) {
+                outerContainer.parentNode.insertBefore(toggleBtn, outerContainer);
+                outerContainer.parentNode.insertBefore(wrapper, outerContainer);
+            }
         }
 
         function hideDropdown() {
@@ -673,30 +713,33 @@
             dropdown.classList.add('open');
         }
 
-        function expandHelper() {
-            wrapper.classList.add('expanded');
-            helperInput.focus();
-            if (helperInput.value.trim().length >= 2) {
-                const results = searchLocalIcd(helperInput.value.trim());
-                renderResults(results, helperInput.value.trim());
+        function setExpanded(expanded) {
+            if (expanded) {
+                wrapper.classList.add('expanded');
+                toggleBtn.classList.add('active');
+                helperInput.focus();
+                if (helperInput.value.trim().length >= 2) {
+                    const results = searchLocalIcd(helperInput.value.trim());
+                    renderResults(results, helperInput.value.trim());
+                }
+            } else {
+                hideDropdown();
+                wrapper.classList.remove('expanded');
+                toggleBtn.classList.remove('active');
             }
-        }
-
-        function collapseHelper() {
-            hideDropdown();
-            wrapper.classList.remove('expanded');
         }
 
         toggleBtn.addEventListener('click', (e) => {
             e.preventDefault();
             e.stopPropagation();
-            expandHelper();
+            const isExpanded = wrapper.classList.contains('expanded');
+            setExpanded(!isExpanded);
         });
 
         collapseBtn.addEventListener('click', (e) => {
             e.preventDefault();
             e.stopPropagation();
-            collapseHelper();
+            setExpanded(false);
         });
 
         function renderResults(results, queryText) {
@@ -798,7 +841,7 @@
         });
 
         document.addEventListener('click', (e) => {
-            if (!wrapper.contains(e.target)) {
+            if (!wrapper.contains(e.target) && !toggleBtn.contains(e.target)) {
                 hideDropdown();
             }
         });
@@ -806,7 +849,7 @@
 
     function scanForInput() {
         const target = document.querySelector(TARGET_SELECTOR);
-        if (target && !document.getElementById(WRAPPER_ID)) {
+        if (target && !document.getElementById(WRAPPER_ID) && !document.getElementById(TOGGLE_ID)) {
             attachHelper(target);
         }
     }
