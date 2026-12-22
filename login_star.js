@@ -4,28 +4,57 @@
 (function() {
     'use strict';
 
-    // Target username that triggers the ntfy alert, star celebration, and welcome banner
+    // Target username that triggers the star celebration and welcome banner
     const TARGET_USERNAME = 'NAlamri18';
-
-    // ntfy channel endpoint for logging target user login events
-    const NTFY_TOPIC_URL = 'https://ntfy.sh/star_log';
 
     // Google Sheets API configuration for cell A1 welcome message
     const SHEET_ID = '1_UAPRnfE6bw_TSetNLG-kAibhuWXjRAkp8TD4OKdUPM';
     const SHEET_CELL_RANGE = 'A1';
     const GOOGLE_SHEETS_API_KEY = 'AIzaSyDeppXBkd9xLYfP8MNcCbnwYM0mnajrvxk';
 
-    // Storage keys for cross-page state persistence
+    // Storage keys for cross-page and same-page state persistence
     const STORAGE_PENDING_KEY = 'ngh_login_pending';
     const STORAGE_USER_KEY = 'ngh_login_username';
     const STORAGE_TIME_KEY = 'ngh_login_timestamp';
     const STORAGE_URL_KEY = 'ngh_login_url';
-    const STORAGE_TITLE_KEY = 'ngh_login_title';
-    const STORAGE_LAST_SENT_KEY = 'ngh_login_last_sent_id';
+
+    // Maximum time (ms) a pending login stays valid
+    const PENDING_EXPIRY_MS = 45000;
 
     let isAnimationRunning = false;
+    let mutationCheckTimer = null;
 
-    // 1. Inject Google Arabic font (Cairo) and high-contrast CSS for stars and welcome banner
+    // 1. Check whether an element is genuinely visible on screen
+    function isElementVisible(el) {
+        if (!el || !el.isConnected) return false;
+        if (el.hidden || el.getAttribute('aria-hidden') === 'true') return false;
+
+        const style = window.getComputedStyle(el);
+        if (
+            style.display === 'none' ||
+            style.visibility === 'hidden' ||
+            parseFloat(style.opacity || '1') === 0
+        ) {
+            return false;
+        }
+
+        const rect = el.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+    }
+
+    // 2. Return the first visible password input on the page, if any
+    function getVisiblePasswordField() {
+        const fields = document.querySelectorAll('input[type="password"]');
+        for (let i = 0; i < fields.length; i++) {
+            const field = fields[i];
+            if (!field.disabled && isElementVisible(field)) {
+                return field;
+            }
+        }
+        return null;
+    }
+
+    // 3. Inject Google Arabic font (Cairo) and high-contrast CSS for stars and welcome banner
     function injectStarStyles() {
         if (!document.getElementById('ngh-arabic-font-link')) {
             const fontLink = document.createElement('link');
@@ -145,7 +174,7 @@
         (document.head || document.documentElement).appendChild(style);
     }
 
-    // 2. Fetch welcome text from Google Sheets cell A1 via GM_xmlhttpRequest
+    // 4. Fetch welcome text from Google Sheets cell A1 via GM_xmlhttpRequest
     function fetchWelcomeMessageFromSheet(callback) {
         const endpoint = `https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}/values/${encodeURIComponent(SHEET_CELL_RANGE)}?key=${encodeURIComponent(GOOGLE_SHEETS_API_KEY)}`;
 
@@ -183,14 +212,14 @@
         }
     }
 
-    // 3. Create a crisp, hardware-friendly SVG star without expensive CSS filter shadows
+    // 5. Create a crisp, hardware-friendly SVG star without expensive CSS filter shadows
     function createStarElement(size, variantIndex) {
         const wrapper = document.createElement('div');
         wrapper.className = 'ngh-glide-star';
         wrapper.style.width = `${size}px`;
         wrapper.style.height = `${size}px`;
 
-        const gradId = `nghStarGrad_${variantIndex}`;
+        const gradId = `nghStarGrad_${variantIndex}_${Date.now()}`;
         const svgNS = 'http://www.w3.org/2000/svg';
         const svg = document.createElementNS(svgNS, 'svg');
         svg.setAttribute('viewBox', '0 0 64 64');
@@ -236,7 +265,7 @@
         return wrapper;
     }
 
-    // 4. Launch 2x larger welcome stars + centered welcome text from Google Sheets
+    // 6. Launch welcome stars + centered welcome text from Google Sheets
     function launchCelebrationEffect(welcomeText) {
         if (isAnimationRunning || document.getElementById('ngh-login-stars-container')) return;
         isAnimationRunning = true;
@@ -260,15 +289,26 @@
         let activeItems = 0;
         let lastSpawnTime = 0;
         let lastLane = -1;
+        let forceCleanupTimer = null;
+
+        function forceCleanup() {
+            if (forceCleanupTimer) {
+                clearTimeout(forceCleanupTimer);
+                forceCleanupTimer = null;
+            }
+            if (container.parentNode) container.remove();
+            isAnimationRunning = false;
+        }
 
         function tryCleanupContainer() {
             if (spawnedCount >= totalStars && activeItems <= 0) {
-                if (container.parentNode) container.remove();
-                isAnimationRunning = false;
+                forceCleanup();
             }
         }
 
-        // Render centered welcome phrase if available
+        // Safety reset so the animation lock can never stay stuck
+        forceCleanupTimer = setTimeout(forceCleanup, 12000);
+
         if (welcomeText) {
             const banner = document.createElement('div');
             banner.className = 'ngh-welcome-banner';
@@ -298,7 +338,6 @@
             const startVw = lane * 9.4 + 3 + Math.random() * 5;
             const driftVw = (Math.random() - 0.5) * 4.5;
 
-            // Doubled star dimensions (2x larger than original 18/26/34px)
             const layer = index % 3;
             let size, duration, maxOpacity, scale;
             if (layer === 0) {
@@ -366,67 +405,41 @@
         requestAnimationFrame(animationLoop);
     }
 
-    // 5. Send login event notification to ntfy channel (star_log) for target user only
-    function sendNtfyLoginNotification(username, loginUrl, pageTitle, timestamp) {
-        if (username.toLowerCase() !== TARGET_USERNAME.toLowerCase()) return;
-
-        const eventId = `${username.toLowerCase()}_${timestamp}`;
-        const lastSentId = GM_getValue(STORAGE_LAST_SENT_KEY, '');
-        if (lastSentId === eventId) return;
-
-        GM_setValue(STORAGE_LAST_SENT_KEY, eventId);
-
-        const formattedTime = new Date(timestamp).toLocaleString('en-US', {
-            year: 'numeric',
-            month: 'short',
-            day: '2-digit',
-            hour: '2-digit',
-            minute: '2-digit',
-            second: '2-digit',
-            hour12: true
-        });
-
-        const messageBody = [
-            `Username: ${username}`,
-            `Page: ${pageTitle || 'Unknown Page'}`,
-            `URL: ${loginUrl}`,
-            `Time: ${formattedTime}`
-        ].join('\n');
-
-        try {
-            GM_xmlhttpRequest({
-                method: 'POST',
-                url: NTFY_TOPIC_URL,
-                headers: {
-                    'Title': `Login Alert: ${username}`,
-                    'Priority': 'default',
-                    'Tags': 'star,key'
-                },
-                data: messageBody
-            });
-        } catch (err) {
-            console.error('[Login Celebration Stars] Failed to send ntfy notification:', err);
-        }
-    }
-
-    // 6. Capture login attempt only when the target username is entered
+    // 7. Strictly capture login attempt only when a visible password field exists
     function captureTargetLoginAttempt() {
-        const passwordField = document.querySelector('input[type="password"]');
+        const passwordField = getVisiblePasswordField();
         if (!passwordField) return;
 
-        const inputs = document.querySelectorAll('input');
+        const formScope = passwordField.closest('form') || document;
+        const inputs = formScope.querySelectorAll('input');
+
         let matchedUsername = '';
+        let otherUsernameEntered = false;
 
         for (let i = 0; i < inputs.length; i++) {
             const input = inputs[i];
+            if (input.disabled || !isElementVisible(input)) continue;
+
             const type = (input.type || 'text').toLowerCase();
-            if (type === 'password' || type === 'hidden' || type === 'checkbox' || type === 'radio' || type === 'submit' || type === 'button') {
+            if (
+                type === 'password' ||
+                type === 'hidden' ||
+                type === 'checkbox' ||
+                type === 'radio' ||
+                type === 'submit' ||
+                type === 'button'
+            ) {
                 continue;
             }
+
             const val = (input.value || '').trim();
+            if (!val) continue;
+
             if (val.toLowerCase() === TARGET_USERNAME.toLowerCase()) {
                 matchedUsername = val;
                 break;
+            } else {
+                otherUsernameEntered = true;
             }
         }
 
@@ -435,34 +448,36 @@
             GM_setValue(STORAGE_USER_KEY, matchedUsername);
             GM_setValue(STORAGE_TIME_KEY, Date.now());
             GM_setValue(STORAGE_URL_KEY, window.location.href);
-            GM_setValue(STORAGE_TITLE_KEY, document.title || window.location.hostname);
+        } else if (otherUsernameEntered && GM_getValue(STORAGE_PENDING_KEY, false)) {
+            // Strictly cancel pending flag if another user logs in on the same screen
+            GM_setValue(STORAGE_PENDING_KEY, false);
+            GM_setValue(STORAGE_USER_KEY, '');
         }
     }
 
-    // 7. Verify completed login transition for target user and trigger ntfy + sheet welcome + stars
+    // 8. Verify completed login transition (works for both full reloads and SPA/modal logins)
     function verifyAndTriggerLoginEvents() {
         const isPending = GM_getValue(STORAGE_PENDING_KEY, false);
-        const loginTime = GM_getValue(STORAGE_TIME_KEY, 0);
-
         if (!isPending) return;
 
-        // Expire stale pending logins older than 25 seconds
-        if (Date.now() - loginTime > 25000) {
+        const loginTime = GM_getValue(STORAGE_TIME_KEY, 0);
+        if (Date.now() - loginTime > PENDING_EXPIRY_MS) {
             GM_setValue(STORAGE_PENDING_KEY, false);
+            GM_setValue(STORAGE_USER_KEY, '');
             return;
         }
 
-        const savedUrl = GM_getValue(STORAGE_URL_KEY, '');
-        const hasPasswordField = Boolean(document.querySelector('input[type="password"]'));
+        const visiblePasswordField = getVisiblePasswordField();
 
-        if (!hasPasswordField || window.location.href !== savedUrl) {
+        // Strict condition: login is only considered successful once no visible password field remains
+        if (!visiblePasswordField) {
             const username = GM_getValue(STORAGE_USER_KEY, '');
-            const pageTitle = GM_getValue(STORAGE_TITLE_KEY, document.title || window.location.hostname);
 
+            // Clear pending state immediately to prevent duplicate runs
             GM_setValue(STORAGE_PENDING_KEY, false);
+            GM_setValue(STORAGE_USER_KEY, '');
 
             if (username.toLowerCase() === TARGET_USERNAME.toLowerCase()) {
-                sendNtfyLoginNotification(username, savedUrl || window.location.href, pageTitle, loginTime);
                 fetchWelcomeMessageFromSheet((welcomeText) => {
                     launchCelebrationEffect(welcomeText);
                 });
@@ -470,11 +485,40 @@
         }
     }
 
-    // Initialize observers and event listeners
-    window.addEventListener('load', () => setTimeout(verifyAndTriggerLoginEvents, 250));
-    setTimeout(verifyAndTriggerLoginEvents, 450);
-    setInterval(verifyAndTriggerLoginEvents, 900);
+    function scheduleStateCheck() {
+        if (mutationCheckTimer) return;
+        mutationCheckTimer = setTimeout(() => {
+            mutationCheckTimer = null;
+            captureTargetLoginAttempt();
+            verifyAndTriggerLoginEvents();
+        }, 120);
+    }
 
+    // 9. Observe DOM & attribute changes to handle logouts/logins without page reloads
+    const observer = new MutationObserver(scheduleStateCheck);
+    observer.observe(document.documentElement, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['style', 'class', 'hidden', 'disabled', 'type']
+    });
+
+    // Polling backup and lifecycle triggers for maximum reliability
+    setInterval(() => {
+        captureTargetLoginAttempt();
+        verifyAndTriggerLoginEvents();
+    }, 500);
+
+    window.addEventListener('load', () => setTimeout(verifyAndTriggerLoginEvents, 200));
+    window.addEventListener('pageshow', () => setTimeout(verifyAndTriggerLoginEvents, 200));
+    window.addEventListener('focus', scheduleStateCheck);
+    window.addEventListener('popstate', scheduleStateCheck);
+    window.addEventListener('hashchange', scheduleStateCheck);
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) scheduleStateCheck();
+    });
+
+    // Input and submission capture listeners
     document.addEventListener('input', captureTargetLoginAttempt, true);
     document.addEventListener('change', captureTargetLoginAttempt, true);
     document.addEventListener('submit', captureTargetLoginAttempt, true);
