@@ -124,22 +124,13 @@
         style.textContent = `
             #${WRAPPER_ID} {
                 position: relative !important;
-                display: flex !important;
-                flex-direction: row !important;
-                flex-wrap: nowrap !important;
-                align-items: center !important;
-                justify-content: space-between !important;
-                gap: 6px !important;
+                display: block !important;
                 width: 50% !important;
                 min-width: 390px !important;
                 max-width: 100% !important;
                 box-sizing: border-box !important;
                 margin: 4px 0 6px 0 !important;
-                padding: 5px 7px !important;
-                border-radius: 9px !important;
-                background: linear-gradient(135deg, #0d7a4f 0%, #149963 60%, #1ab374 100%) !important;
-                border: 1px solid #0a6340 !important;
-                box-shadow: 0 2px 8px rgba(13, 122, 79, 0.22) !important;
+                padding: 0 !important;
                 font-family: "Segoe UI", Tahoma, Arial, sans-serif !important;
                 direction: ltr !important;
                 overflow: visible !important;
@@ -150,6 +141,64 @@
                 box-sizing: border-box !important;
                 float: none !important;
                 font-family: "Segoe UI", Tahoma, Arial, sans-serif !important;
+            }
+            #${WRAPPER_ID} .ngh-icd-toggle-btn {
+                display: flex !important;
+                flex-direction: row !important;
+                align-items: center !important;
+                justify-content: space-between !important;
+                width: 100% !important;
+                height: 30px !important;
+                min-height: 30px !important;
+                margin: 0 !important;
+                padding: 0 10px !important;
+                border-radius: 8px !important;
+                background: linear-gradient(135deg, #0d7a4f 0%, #149963 60%, #1ab374 100%) !important;
+                border: 1px solid #0a6340 !important;
+                box-shadow: 0 2px 6px rgba(13, 122, 79, 0.2) !important;
+                color: #ffffff !important;
+                font-size: 11.5px !important;
+                font-weight: 700 !important;
+                line-height: 1 !important;
+                cursor: pointer !important;
+                text-transform: none !important;
+                white-space: nowrap !important;
+            }
+            #${WRAPPER_ID} .ngh-icd-toggle-btn:hover {
+                filter: brightness(1.06) !important;
+            }
+            #${WRAPPER_ID}.expanded .ngh-icd-toggle-btn {
+                display: none !important;
+            }
+            #${WRAPPER_ID} .ngh-icd-toggle-title {
+                display: inline-flex !important;
+                align-items: center !important;
+                gap: 6px !important;
+                color: #ffffff !important;
+                font-size: 11.5px !important;
+                font-weight: 700 !important;
+            }
+            #${WRAPPER_ID} .ngh-icd-toggle-meta {
+                display: inline-flex !important;
+                align-items: center !important;
+                gap: 6px !important;
+            }
+            #${WRAPPER_ID} .ngh-icd-bar {
+                display: none !important;
+                flex-direction: row !important;
+                flex-wrap: nowrap !important;
+                align-items: center !important;
+                justify-content: space-between !important;
+                gap: 6px !important;
+                width: 100% !important;
+                padding: 5px 7px !important;
+                border-radius: 9px !important;
+                background: linear-gradient(135deg, #0d7a4f 0%, #149963 60%, #1ab374 100%) !important;
+                border: 1px solid #0a6340 !important;
+                box-shadow: 0 2px 8px rgba(13, 122, 79, 0.22) !important;
+            }
+            #${WRAPPER_ID}.expanded .ngh-icd-bar {
+                display: flex !important;
             }
             #${WRAPPER_ID} .ngh-icd-search-box {
                 position: relative !important;
@@ -218,7 +267,8 @@
                 padding: 0 !important;
             }
             #${WRAPPER_ID} .ngh-icd-mode-btn,
-            #${WRAPPER_ID} .ngh-icd-google-btn {
+            #${WRAPPER_ID} .ngh-icd-google-btn,
+            #${WRAPPER_ID} .ngh-icd-collapse-btn {
                 position: static !important;
                 flex: 0 0 auto !important;
                 display: inline-flex !important;
@@ -245,11 +295,18 @@
                 background: #1a73e8 !important;
                 border-color: rgba(255, 255, 255, 0.6) !important;
             }
+            #${WRAPPER_ID} .ngh-icd-collapse-btn {
+                background: rgba(0, 0, 0, 0.25) !important;
+                border-color: rgba(255, 255, 255, 0.35) !important;
+            }
             #${WRAPPER_ID} .ngh-icd-mode-btn:hover {
                 background: rgba(255, 255, 255, 0.3) !important;
             }
             #${WRAPPER_ID} .ngh-icd-google-btn:hover {
                 background: #1558b0 !important;
+            }
+            #${WRAPPER_ID} .ngh-icd-collapse-btn:hover {
+                background: rgba(0, 0, 0, 0.42) !important;
             }
             #${WRAPPER_ID} .ngh-icd-brand {
                 position: static !important;
@@ -258,14 +315,14 @@
                 align-items: center !important;
                 justify-content: center !important;
                 width: auto !important;
-                height: 24px !important;
+                height: 20px !important;
                 margin: 0 !important;
-                padding: 0 8px !important;
+                padding: 0 7px !important;
                 border-radius: 999px !important;
                 background: rgba(0, 0, 0, 0.28) !important;
                 border: 1px solid rgba(255, 255, 255, 0.25) !important;
                 color: #ecfdf5 !important;
-                font-size: 10px !important;
+                font-size: 9.5px !important;
                 font-weight: 700 !important;
                 line-height: 1 !important;
                 white-space: nowrap !important;
@@ -286,7 +343,7 @@
                 display: none !important;
                 z-index: 100000 !important;
             }
-            #${WRAPPER_ID} .ngh-icd-dropdown.open {
+            #${WRAPPER_ID}.expanded .ngh-icd-dropdown.open {
                 display: block !important;
             }
             #${WRAPPER_ID} .ngh-icd-status {
@@ -503,6 +560,31 @@
         const wrapper = document.createElement('div');
         wrapper.id = WRAPPER_ID;
 
+        // Collapsed wide button shown above the diagnosis input by default
+        const toggleBtn = document.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.className = 'ngh-icd-toggle-btn';
+        toggleBtn.title = 'Click to open Smart ICD-10-AM search bar';
+
+        const toggleTitle = document.createElement('span');
+        toggleTitle.className = 'ngh-icd-toggle-title';
+        toggleTitle.textContent = '+ Smart ICD-10-AM Helper (Click to Search)';
+
+        const toggleMeta = document.createElement('span');
+        toggleMeta.className = 'ngh-icd-toggle-meta';
+
+        const toggleBrand = document.createElement('span');
+        toggleBrand.className = 'ngh-icd-brand';
+        toggleBrand.textContent = 'by Tech Abdullah';
+
+        toggleMeta.appendChild(toggleBrand);
+        toggleBtn.appendChild(toggleTitle);
+        toggleBtn.appendChild(toggleMeta);
+
+        // Expanded search bar container
+        const bar = document.createElement('div');
+        bar.className = 'ngh-icd-bar';
+
         const searchBox = document.createElement('div');
         searchBox.className = 'ngh-icd-search-box';
 
@@ -558,15 +640,25 @@
         brandBadge.className = 'ngh-icd-brand';
         brandBadge.textContent = 'by Tech Abdullah';
 
+        const collapseBtn = document.createElement('button');
+        collapseBtn.type = 'button';
+        collapseBtn.className = 'ngh-icd-collapse-btn';
+        collapseBtn.textContent = 'Hide';
+        collapseBtn.title = 'Collapse helper back to button';
+
         rightControls.appendChild(modeBtn);
         rightControls.appendChild(googleBtn);
         rightControls.appendChild(brandBadge);
+        rightControls.appendChild(collapseBtn);
 
         const dropdown = document.createElement('div');
         dropdown.className = 'ngh-icd-dropdown';
 
-        wrapper.appendChild(searchBox);
-        wrapper.appendChild(rightControls);
+        bar.appendChild(searchBox);
+        bar.appendChild(rightControls);
+
+        wrapper.appendChild(toggleBtn);
+        wrapper.appendChild(bar);
         wrapper.appendChild(dropdown);
 
         if (targetInput.parentNode) {
@@ -580,6 +672,32 @@
         function openDropdown() {
             dropdown.classList.add('open');
         }
+
+        function expandHelper() {
+            wrapper.classList.add('expanded');
+            helperInput.focus();
+            if (helperInput.value.trim().length >= 2) {
+                const results = searchLocalIcd(helperInput.value.trim());
+                renderResults(results, helperInput.value.trim());
+            }
+        }
+
+        function collapseHelper() {
+            hideDropdown();
+            wrapper.classList.remove('expanded');
+        }
+
+        toggleBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            expandHelper();
+        });
+
+        collapseBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            collapseHelper();
+        });
 
         function renderResults(results, queryText) {
             dropdown.innerHTML = '';
