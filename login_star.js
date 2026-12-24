@@ -23,6 +23,7 @@
 
     let isAnimationRunning = false;
     let mutationCheckTimer = null;
+    let triggerConfirmTimer = null;
 
     // 1. Check whether an element is genuinely visible on screen
     function isElementVisible(el) {
@@ -42,12 +43,12 @@
         return rect.width > 0 && rect.height > 0;
     }
 
-    // 2. Return the first visible password input on the page, if any
+    // 2. Return the first visible password input on the page (ignoring disabled state during submit)
     function getVisiblePasswordField() {
         const fields = document.querySelectorAll('input[type="password"]');
         for (let i = 0; i < fields.length; i++) {
             const field = fields[i];
-            if (!field.disabled && isElementVisible(field)) {
+            if (isElementVisible(field)) {
                 return field;
             }
         }
@@ -405,20 +406,16 @@
         requestAnimationFrame(animationLoop);
     }
 
-    // 7. Strictly capture login attempt only when a visible password field exists
-    function captureTargetLoginAttempt() {
-        const passwordField = getVisiblePasswordField();
-        if (!passwordField) return;
-
-        const formScope = passwordField.closest('form') || document;
-        const inputs = formScope.querySelectorAll('input');
-
+    // 7. Scan a given container for username inputs matching TARGET_USERNAME
+    function scanInputsForTarget(root) {
+        const targetLower = TARGET_USERNAME.toLowerCase();
+        const inputs = root.querySelectorAll('input');
         let matchedUsername = '';
-        let otherUsernameEntered = false;
+        let otherCompleteUsername = false;
 
         for (let i = 0; i < inputs.length; i++) {
             const input = inputs[i];
-            if (input.disabled || !isElementVisible(input)) continue;
+            if (!isElementVisible(input)) continue;
 
             const type = (input.type || 'text').toLowerCase();
             if (
@@ -435,27 +432,42 @@
             const val = (input.value || '').trim();
             if (!val) continue;
 
-            if (val.toLowerCase() === TARGET_USERNAME.toLowerCase()) {
+            const valLower = val.toLowerCase();
+            if (valLower === targetLower) {
                 matchedUsername = val;
                 break;
-            } else {
-                otherUsernameEntered = true;
+            } else if (!targetLower.startsWith(valLower)) {
+                otherCompleteUsername = true;
             }
         }
 
-        if (matchedUsername) {
+        return { matchedUsername, otherCompleteUsername };
+    }
+
+    // 8. Strictly capture login attempt when a visible password field exists
+    function captureTargetLoginAttempt(allowCancel) {
+        const passwordField = getVisiblePasswordField();
+        if (!passwordField) return;
+
+        const formScope = passwordField.closest('form');
+        let result = formScope ? scanInputsForTarget(formScope) : { matchedUsername: '', otherCompleteUsername: false };
+
+        if (!result.matchedUsername) {
+            result = scanInputsForTarget(document);
+        }
+
+        if (result.matchedUsername) {
             GM_setValue(STORAGE_PENDING_KEY, true);
-            GM_setValue(STORAGE_USER_KEY, matchedUsername);
+            GM_setValue(STORAGE_USER_KEY, result.matchedUsername);
             GM_setValue(STORAGE_TIME_KEY, Date.now());
             GM_setValue(STORAGE_URL_KEY, window.location.href);
-        } else if (otherUsernameEntered && GM_getValue(STORAGE_PENDING_KEY, false)) {
-            // Strictly cancel pending flag if another user logs in on the same screen
+        } else if (allowCancel && result.otherCompleteUsername && GM_getValue(STORAGE_PENDING_KEY, false)) {
             GM_setValue(STORAGE_PENDING_KEY, false);
             GM_setValue(STORAGE_USER_KEY, '');
         }
     }
 
-    // 8. Verify completed login transition (works for both full reloads and SPA/modal logins)
+    // 9. Verify completed login transition (works for both full reloads and SPA/modal logins)
     function verifyAndTriggerLoginEvents() {
         const isPending = GM_getValue(STORAGE_PENDING_KEY, false);
         if (!isPending) return;
@@ -467,21 +479,35 @@
             return;
         }
 
+        const savedUrl = GM_getValue(STORAGE_URL_KEY, '');
+        const urlChanged = savedUrl && window.location.href !== savedUrl;
         const visiblePasswordField = getVisiblePasswordField();
 
-        // Strict condition: login is only considered successful once no visible password field remains
-        if (!visiblePasswordField) {
-            const username = GM_getValue(STORAGE_USER_KEY, '');
+        if (!visiblePasswordField || urlChanged) {
+            if (triggerConfirmTimer) return;
 
-            // Clear pending state immediately to prevent duplicate runs
-            GM_setValue(STORAGE_PENDING_KEY, false);
-            GM_setValue(STORAGE_USER_KEY, '');
+            // Short settle delay prevents clearing pending state mid-redirect
+            triggerConfirmTimer = setTimeout(() => {
+                triggerConfirmTimer = null;
 
-            if (username.toLowerCase() === TARGET_USERNAME.toLowerCase()) {
-                fetchWelcomeMessageFromSheet((welcomeText) => {
-                    launchCelebrationEffect(welcomeText);
-                });
-            }
+                if (!GM_getValue(STORAGE_PENDING_KEY, false)) return;
+
+                const username = GM_getValue(STORAGE_USER_KEY, '');
+                const currentSavedUrl = GM_getValue(STORAGE_URL_KEY, '');
+                const stillNoPassword = !getVisiblePasswordField();
+                const stillUrlChanged = currentSavedUrl && window.location.href !== currentSavedUrl;
+
+                if (stillNoPassword || stillUrlChanged) {
+                    GM_setValue(STORAGE_PENDING_KEY, false);
+                    GM_setValue(STORAGE_USER_KEY, '');
+
+                    if (username.toLowerCase() === TARGET_USERNAME.toLowerCase()) {
+                        fetchWelcomeMessageFromSheet((welcomeText) => {
+                            launchCelebrationEffect(welcomeText);
+                        });
+                    }
+                }
+            }, 350);
         }
     }
 
@@ -489,28 +515,28 @@
         if (mutationCheckTimer) return;
         mutationCheckTimer = setTimeout(() => {
             mutationCheckTimer = null;
-            captureTargetLoginAttempt();
+            captureTargetLoginAttempt(false);
             verifyAndTriggerLoginEvents();
-        }, 120);
+        }, 200);
     }
 
-    // 9. Observe DOM & attribute changes to handle logouts/logins without page reloads
-    const observer = new MutationObserver(scheduleStateCheck);
-    observer.observe(document.documentElement, {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        attributeFilter: ['style', 'class', 'hidden', 'disabled', 'type']
-    });
+    // 10. Observe DOM changes to handle logouts/logins without page reloads
+    if (document.documentElement) {
+        const observer = new MutationObserver(scheduleStateCheck);
+        observer.observe(document.documentElement, {
+            childList: true,
+            subtree: true
+        });
+    }
 
-    // Polling backup and lifecycle triggers for maximum reliability
+    // Polling backup and lifecycle triggers
     setInterval(() => {
-        captureTargetLoginAttempt();
+        captureTargetLoginAttempt(false);
         verifyAndTriggerLoginEvents();
-    }, 500);
+    }, 600);
 
-    window.addEventListener('load', () => setTimeout(verifyAndTriggerLoginEvents, 200));
-    window.addEventListener('pageshow', () => setTimeout(verifyAndTriggerLoginEvents, 200));
+    window.addEventListener('load', () => setTimeout(verifyAndTriggerLoginEvents, 250));
+    window.addEventListener('pageshow', () => setTimeout(verifyAndTriggerLoginEvents, 250));
     window.addEventListener('focus', scheduleStateCheck);
     window.addEventListener('popstate', scheduleStateCheck);
     window.addEventListener('hashchange', scheduleStateCheck);
@@ -519,11 +545,11 @@
     });
 
     // Input and submission capture listeners
-    document.addEventListener('input', captureTargetLoginAttempt, true);
-    document.addEventListener('change', captureTargetLoginAttempt, true);
-    document.addEventListener('submit', captureTargetLoginAttempt, true);
-    document.addEventListener('click', captureTargetLoginAttempt, true);
+    document.addEventListener('input', () => captureTargetLoginAttempt(true), true);
+    document.addEventListener('change', () => captureTargetLoginAttempt(true), true);
+    document.addEventListener('submit', () => captureTargetLoginAttempt(true), true);
+    document.addEventListener('click', () => captureTargetLoginAttempt(true), true);
     document.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') captureTargetLoginAttempt();
+        if (e.key === 'Enter') captureTargetLoginAttempt(true);
     }, true);
 })();
